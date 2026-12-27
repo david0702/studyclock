@@ -7,7 +7,7 @@
 - 防忘关定时确认（不申请系统使用情况权限）：前台服务常驻秒表 + 可配置定时确认提醒（通知栏一键「还在学」「退到上次确认」「按现在暂停」）+ 超时核对弹窗 + 分段起止时间编辑 + 大类标签多选
 - 图鉴系统（24 张编号精选，4 组 × 6 张，含 5 张隐藏孤品）：`空槽 -> 剪影初遇 -> 全彩收录 -> 镀层闪卡`，R / SR / SSR / EX 四档视觉层级、斜向扫光、6 层 Z 轴 3D 浮雕纹章与实体展牌侧壁、无裁切拖拽倾斜反光与静谧手动登记
 - 内置云端备份：记录一变就上传到自建端点，再由服务器同步回电脑
-- 应用内更新：直连 GitHub Releases 检查版本、下载 APK、校验 sha256 并拉起系统安装器
+- 应用内更新：直连 GitHub Releases 检查 APK 版本（`releases/latest`）；图鉴页另有独立热更新通道 `codex-bundle`（prerelease，约 15 KB，免重装秒级生效，含 `sha256` 校验与自动回滚）
 
 ## 安装
 
@@ -67,7 +67,8 @@ APK 内嵌了云端备份的写入端点与令牌（为了手机端零配置）�
 
 - `app/` Android 源码（Kotlin + Jetpack Compose）
 - `server/` 云端备份接收端（Python + systemd + nginx snippet）与部署脚本
-- `tools/` 本地测试/演示用 SQL 与发布脚本
+- `tools/` 本地测试/演示用 SQL 与发布脚本（含图鉴热更新发布 `publish_codex.py`）
+- `web-codex/` 图鉴离线 Web 资源包源码（内置基线镜像于 `app/src/main/assets/web/codex/`）
 
 ## License
 

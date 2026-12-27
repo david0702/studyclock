@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -53,6 +54,7 @@ import com.dsh.studyclock.BuildConfig
 import com.dsh.studyclock.TimerService
 import com.dsh.studyclock.data.AppSettings
 import com.dsh.studyclock.data.AutoBackup
+import com.dsh.studyclock.data.BundleUpdateResult
 import com.dsh.studyclock.data.CodexRepo
 import com.dsh.studyclock.data.CsvExporter
 import com.dsh.studyclock.data.HabitRepo
@@ -61,6 +63,7 @@ import com.dsh.studyclock.data.ServerSync
 import com.dsh.studyclock.data.UpdateChecker
 import com.dsh.studyclock.data.UpdateInfo
 import com.dsh.studyclock.data.UpdateState
+import com.dsh.studyclock.data.WebBundleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,6 +79,8 @@ fun StudyRoot(
     openSettingsOnStart: Boolean = false,
     checkUpdateOnStart: Boolean = false,
     debugUpdateUrl: String? = null,
+    debugCodexBundleUrl: String? = null,
+    debugCheckCodexUpdate: Boolean = false,
     debugTriggerCheckIn: Boolean = false,
 ) {
     val state = remember { AppState(repo, habits, codex, settings).also { it.refresh() } }
@@ -85,7 +90,43 @@ fun StudyRoot(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // ---- 应用内更新 ----
+    // ---- 图鉴 WebView 资源包热更新 ----
+    var codexBundleStatus by remember { mutableStateOf(WebBundleManager.status(context)) }
+    var codexUpdating by remember { mutableStateOf(false) }
+    var codexReloadKey by remember { mutableIntStateOf(0) }
+
+    val checkCodexHotUpdate: (Boolean) -> Unit = { showToast ->
+        if (!codexUpdating) {
+            scope.launch {
+                codexUpdating = true
+                val result = withContext(Dispatchers.IO) { WebBundleManager.checkAndInstall(context) }
+                codexBundleStatus = WebBundleManager.status(context)
+                codexUpdating = false
+                when (result) {
+                    is BundleUpdateResult.Updated -> {
+                        codexReloadKey++
+                        Toast.makeText(
+                            context,
+                            "图鉴已热更新至 v${result.newVersion}（免重装）",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    is BundleUpdateResult.UpToDate -> {
+                        if (showToast) {
+                            Toast.makeText(context, "图鉴资源已是最新 v${result.version}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is BundleUpdateResult.Failed -> {
+                        if (showToast) {
+                            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- APK 应用内更新 ----
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var updateDialogFor by remember { mutableStateOf<UpdateInfo?>(null) }
 
@@ -111,6 +152,17 @@ fun StudyRoot(
             updateState = result
             settings.lastUpdateCheckAt = System.currentTimeMillis()
             if (result is UpdateState.Available) updateDialogFor = result.info
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!debugCodexBundleUrl.isNullOrBlank()) {
+            WebBundleManager.manifestUrlOverride = debugCodexBundleUrl
+        }
+        if (debugCheckCodexUpdate) {
+            checkCodexHotUpdate(true)
+        } else if (WebBundleManager.shouldAutoCheck(context)) {
+            checkCodexHotUpdate(false)
         }
     }
 
@@ -296,10 +348,17 @@ fun StudyRoot(
                     onDataChanged = { state.refresh() },
                 )
 
-                else -> CodexPage(
+                else -> CodexWebView(
                     snapshot = state.codexSnapshot,
+                    bundleStatus = codexBundleStatus,
+                    bundleReloadKey = codexReloadKey,
                     onAcknowledge = { state.acknowledgeCodex(it) },
                     onTogglePin = { state.togglePinCodex(it) },
+                    onRequestHotUpdate = { checkCodexHotUpdate(true) },
+                    onBundleRolledBack = {
+                        codexBundleStatus = WebBundleManager.status(context)
+                        Toast.makeText(context, "检测到异常，已自动回退内置图鉴", Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
         }
@@ -358,6 +417,8 @@ fun StudyRoot(
             checkInAlertVibrate = state.checkInAlertVibrate,
             appVersion = BuildConfig.VERSION_NAME,
             updateState = updateState,
+            codexBundleStatus = codexBundleStatus,
+            codexUpdating = codexUpdating,
             syncConfigured = ServerSync.isConfigured(context),
             syncEnabled = syncEnabled,
             syncEndpoint = ServerSync.endpoint(context),
@@ -413,6 +474,13 @@ fun StudyRoot(
                     is UpdateState.ReadyToInstall -> UpdateChecker.install(context, s.apk)
                     else -> checkUpdateNow()
                 }
+            },
+            onCheckCodexUpdate = { checkCodexHotUpdate(true) },
+            onResetCodexBundle = {
+                WebBundleManager.resetToBuiltin(context)
+                codexBundleStatus = WebBundleManager.status(context)
+                codexReloadKey++
+                Toast.makeText(context, "已回退至内置图鉴底包", Toast.LENGTH_SHORT).show()
             },
             onDismiss = { showSettings = false },
         )

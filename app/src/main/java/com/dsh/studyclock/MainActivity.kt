@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
         val checkUpdate = debug && intent.getBooleanExtra("check_update", false)
         val triggerCheckIn = debug && intent.getBooleanExtra("trigger_checkin", false)
         val updateUrl = if (debug) intent.getStringExtra("update_url") else null
+        val codexBundleUrl = if (debug) intent.getStringExtra("codex_bundle_url") else null
+        val checkCodexUpdate = debug && intent.getBooleanExtra("check_codex_update", false)
 
         setContent {
             StudyClockTheme {
@@ -40,6 +42,8 @@ class MainActivity : ComponentActivity() {
                     openSettingsOnStart = openSettings,
                     checkUpdateOnStart = checkUpdate,
                     debugUpdateUrl = updateUrl,
+                    debugCodexBundleUrl = codexBundleUrl,
+                    debugCheckCodexUpdate = checkCodexUpdate,
                     debugTriggerCheckIn = triggerCheckIn,
                 )
             }

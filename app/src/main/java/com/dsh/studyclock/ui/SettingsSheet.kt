@@ -26,6 +26,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import com.dsh.studyclock.data.BundleStatus
 import com.dsh.studyclock.data.UpdateState
 import androidx.compose.ui.unit.dp
 
@@ -38,6 +39,8 @@ fun SettingsSheet(
     checkInAlertVibrate: Boolean,
     appVersion: String,
     updateState: UpdateState,
+    codexBundleStatus: BundleStatus,
+    codexUpdating: Boolean,
     syncConfigured: Boolean,
     syncEnabled: Boolean,
     syncEndpoint: String,
@@ -57,6 +60,8 @@ fun SettingsSheet(
     onClearBackupFolder: () -> Unit,
     onCheckUpdate: () -> Unit,
     onUpdateAction: () -> Unit,
+    onCheckCodexUpdate: () -> Unit,
+    onResetCodexBundle: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -268,6 +273,49 @@ fun SettingsSheet(
             Spacer(Modifier.height(10.dp))
             Button(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
                 Text("导出全部记录（CSV）")
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = scheme.outline.copy(alpha = 0.15f))
+            Spacer(Modifier.height(16.dp))
+
+            // ---- 图鉴热更新（免装 APK） ----
+            Text("图鉴热更新（免重装）", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(2.dp))
+            val sourceLabel = if (codexBundleStatus.source == "hot") "热更新包" else "内置底包"
+            Text(
+                "当前资源：v${codexBundleStatus.effectiveVersion}（$sourceLabel）",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "图鉴界面采用离线 Web 视图渲染，后续改 3D 浮雕光影、配色或文案只需拉取小资源包，无需重新安装 APK。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            if (codexBundleStatus.lastError != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    codexBundleStatus.lastError,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.error,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row {
+                Button(
+                    onClick = onCheckCodexUpdate,
+                    enabled = !codexUpdating,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (codexUpdating) "更新中…" else "检查图鉴热更新", maxLines = 1)
+                }
+                if (codexBundleStatus.source == "hot") {
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = onResetCodexBundle, modifier = Modifier.weight(0.7f)) {
+                        Text("回退内置", maxLines = 1)
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))

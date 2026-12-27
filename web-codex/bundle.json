@@ -1,0 +1,6 @@
+{
+  "bundleId": "codex",
+  "bundleVersion": 3,
+  "minAppVersion": "1.14.0",
+  "notes": "修复暗色卡片标题对比度、亮色镀层边框兼容性与 EX 星尘配色"
+}

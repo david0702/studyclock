@@ -134,6 +134,34 @@ object ReminderMath {
     }
 }
 
+/** 热更新资源包安全校验与版本判定（纯函数，方便 JVM 单测）。 */
+object BundleMath {
+
+    /** 防止 zip-slip 路径穿越：拒绝绝对路径、反斜杠、`..` 与空名。 */
+    fun isSafeEntryPath(rawName: String): Boolean {
+        val name = rawName.trim()
+        if (name.isEmpty()) return false
+        if (name.startsWith("/") || name.startsWith("\\")) return false
+        if (name.contains("\\") || name.contains(':')) return false
+        val segments = name.split('/')
+        return segments.none { it == ".." || it.contains('\u0000') }
+    }
+
+    /** 是否应安装候选热更新包。 */
+    fun shouldApplyUpdate(
+        candidateVersion: Int,
+        currentVersion: Int,
+        minAppVersion: String,
+        hostAppVersion: String,
+        isBadVersion: Boolean,
+    ): Boolean {
+        if (candidateVersion <= currentVersion) return false
+        if (isBadVersion) return false
+        if (minAppVersion.isNotBlank() && isNewerVersion(minAppVersion, hostAppVersion)) return false
+        return true
+    }
+}
+
 fun csvCell(value: String): String =
     if (value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r')) {
         "\"" + value.replace("\"", "\"\"") + "\""

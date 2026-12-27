@@ -1,5 +1,6 @@
 package com.dsh.studyclock
 
+import com.dsh.studyclock.data.BundleMath
 import com.dsh.studyclock.data.CategoryCodec
 import com.dsh.studyclock.data.CodexCatalog
 import com.dsh.studyclock.data.CodexMath
@@ -57,6 +58,28 @@ class FeatureTest {
         assertNotNull(ReminderMath.validateSegmentTimes(150 * 60_000L, 120 * 60_000L, now, false))
         assertNotNull(ReminderMath.validateSegmentTimes(100 * 60_000L, now + 120_000L, now, false))
         assertNull(ReminderMath.validateSegmentTimes(100 * 60_000L, null, now, true))
+    }
+
+    // ---- 热更新资源包安全校验 ----
+
+    @Test
+    fun bundleMath_blocksPathTraversal() {
+        assertTrue(BundleMath.isSafeEntryPath("index.html"))
+        assertTrue(BundleMath.isSafeEntryPath("css/styles.css"))
+        assertFalse(BundleMath.isSafeEntryPath(""))
+        assertFalse(BundleMath.isSafeEntryPath("../evil.js"))
+        assertFalse(BundleMath.isSafeEntryPath("a/../../evil.js"))
+        assertFalse(BundleMath.isSafeEntryPath("/etc/passwd"))
+        assertFalse(BundleMath.isSafeEntryPath("sub\\file.js"))
+    }
+
+    @Test
+    fun bundleMath_respectsVersionMinAppAndBadList() {
+        assertTrue(BundleMath.shouldApplyUpdate(2, 1, "1.14.0", "1.14.0", false))
+        assertFalse(BundleMath.shouldApplyUpdate(1, 1, "1.14.0", "1.14.0", false))
+        assertFalse(BundleMath.shouldApplyUpdate(2, 1, "1.14.0", "1.14.0", true))
+        assertFalse(BundleMath.shouldApplyUpdate(3, 1, "1.15.0", "1.14.0", false))
+        assertTrue(BundleMath.shouldApplyUpdate(3, 2, "1.14.0", "1.15.0", false))
     }
 
     // ---- 多选大类编解码 ----
