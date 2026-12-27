@@ -144,9 +144,9 @@ object CodexCatalog {
             id = "late_night", number = "04", name = "长夜", set = CodexSet.TIME, tier = CodexTier.SR,
             hidden = false, seenTarget = 1, collectTarget = 3, trimTarget = 7, unit = "次",
             clue = "在 23:00 至 02:00 之间仍在专注",
-            seenNote = "城市安静下来之后，思考会突然变得格外清晰。",
+            seenNote = "城市安静下来后，思考变得格外清晰。",
             fullNote = "偶尔借一段夜色可以走得很远，记得别透支明天。",
-            trimNote = "星光与屏幕冷光交替，镀层留给每一段清醒的夜。",
+            trimNote = "星光与冷光交替，镀层留给清醒的夜。",
         ),
         CodexDef(
             id = "before_dawn", number = "05", name = "凌晨", set = CodexSet.TIME, tier = CodexTier.SSR,
@@ -162,7 +162,7 @@ object CodexCatalog {
             clue = "—",
             seenNote = "一段专注没有在零点停下，悄悄穿过了两天的界线。",
             fullNote = "时间在表盘上换了日期，但你手上的思路没有断。",
-            trimNote = "指针跨过零点四次，你把时间缝成了一整段连续。",
+            trimNote = "四次跨过零点，你把时间缝成了连续。",
         ),
 
         // II. 专注 (FOCUS)
@@ -187,7 +187,7 @@ object CodexCatalog {
             hidden = false, seenTarget = 1, collectTarget = 3, trimTarget = 8, unit = "次",
             clue = "单段有效学习达到 45 分钟",
             seenNote = "四十五分钟足够让杂念沉底，真正看清问题的结构。",
-            fullNote = "深度思考从不发生在碎片里，它只回报愿意留下来的人。",
+            fullNote = "深度思考不发生于碎片，只回报留下来的人。",
             trimNote = "八次深潜，你的专注已经有了自己的重力。",
         ),
         CodexDef(
@@ -195,7 +195,7 @@ object CodexCatalog {
             hidden = false, seenTarget = 1, collectTarget = 2, trimTarget = 5, unit = "次",
             clue = "单段有效学习达到 90 分钟",
             seenNote = "抬头看钟时发现时间一下子跳走了一个半小时。",
-            fullNote = "一次真正完整的心流体验，比五段断续的熬时间珍贵得多。",
+            fullNote = "一次完整心流，比五段断续熬时间珍贵得多。",
             trimNote = "五次忘我，已足够把一块硬骨头从头啃穿。",
         ),
         CodexDef(
@@ -212,7 +212,7 @@ object CodexCatalog {
             clue = "—",
             seenNote = "这一天有效累计超过了四小时，亮得像没有日落。",
             fullNote = "四小时的真实密度，足以把一门难课往前推进一大截。",
-            trimNote = "五个四小时之日，属于极少数能真正坐得住的人。",
+            trimNote = "五个四小时之日，属于真正坐得住的人。",
         ),
 
         // III. 节律 (RHYTHM)
@@ -230,7 +230,7 @@ object CodexCatalog {
             clue = "累计使用 3 种不同的大类标签",
             seenNote = "你的时间表上开始出现了不止一种颜色。",
             fullNote = "多线并进但不混乱，每种学科都拥有自己的色相。",
-            trimNote = "五色齐聚，你的周历已经像一张精细的频谱图。",
+            trimNote = "五色齐聚，周历已像一张精细频谱。",
         ),
         CodexDef(
             id = "vigil", number = "15", name = "守望", set = CodexSet.RHYTHM, tier = CodexTier.R,
@@ -312,7 +312,7 @@ object CodexCatalog {
             clue = "—",
             seenNote = "图鉴过半，越来越多的空槽已经有了形状与颜色。",
             fullNote = "十八张档案就位，你几乎走遍了所有学习时态与节奏。",
-            trimNote = "二十三格尽数归位。这张全息孤品，是整份档案的署名。",
+            trimNote = "二十三格归位。这张孤品，是档案署名。",
         ),
     )
 
@@ -398,9 +398,10 @@ object CodexMath {
             if (dur >= 45 * 60_000L) { m45++; if (m45First == 0L) m45First = seg.startMs }
             if (dur >= 90 * 60_000L) { m90++; if (m90First == 0L) m90First = seg.startMs }
 
-            if (seg.category.isNotBlank()) {
+            val parsedTags = CategoryCodec.parse(seg.category)
+            if (parsedTags.isNotEmpty()) {
                 tagged++; if (taggedFirst == 0L) taggedFirst = seg.startMs
-                categories.add(seg.category.trim())
+                categories.addAll(parsedTags)
             }
             if (seg.wasTrimmed) { trimmed++; if (trimmedFirst == 0L) trimmedFirst = seg.startMs }
             if (seg.confirmCount > 0) {

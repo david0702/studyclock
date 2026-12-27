@@ -1,5 +1,6 @@
 package com.dsh.studyclock
 
+import com.dsh.studyclock.data.CategoryCodec
 import com.dsh.studyclock.data.CodexCatalog
 import com.dsh.studyclock.data.CodexMath
 import com.dsh.studyclock.data.CodexRecord
@@ -56,6 +57,26 @@ class FeatureTest {
         assertNotNull(ReminderMath.validateSegmentTimes(150 * 60_000L, 120 * 60_000L, now, false))
         assertNotNull(ReminderMath.validateSegmentTimes(100 * 60_000L, now + 120_000L, now, false))
         assertNull(ReminderMath.validateSegmentTimes(100 * 60_000L, null, now, true))
+    }
+
+    // ---- 多选大类编解码 ----
+
+    @Test
+    fun categoryCodec_parsesFormatsAndDeduplicates() {
+        assertEquals(emptyList<String>(), CategoryCodec.parse(""))
+        assertEquals(listOf("电路"), CategoryCodec.parse("电路"))
+        assertEquals(
+            listOf("电路", "高数", "复习"),
+            CategoryCodec.parse("电路、高数, 复习 / 电路；"),
+        )
+        assertEquals("电路、高数", CategoryCodec.format(listOf("电路", "高数", "电路")))
+        assertEquals(listOf("电路", "英语"), CategoryCodec.toggle(listOf("电路"), "英语"))
+        assertEquals(listOf("英语"), CategoryCodec.toggle(listOf("电路", "英语"), "电路"))
+        assertEquals(
+            listOf("电路", "高数", "物理"),
+            CategoryCodec.addFromInput(listOf("电路"), "高数, 物理、电路"),
+        )
+        assertEquals(listOf("超长标签名称"), CategoryCodec.parse("超长标签名称超过六个字"))
     }
 
     // ---- 图鉴规则与三态 + 镀层 ----
@@ -134,7 +155,7 @@ class FeatureTest {
             startMs = epoch(2026, 12, 27, 7, 10),
             endMs = epoch(2026, 12, 27, 8, 5),
             note = "晨练",
-            category = "高数",
+            category = "高数、英语",
         )
         val snap = CodexMath.evaluateAll(
             allSegments = listOf(morningSeg, crossSeg),
@@ -147,7 +168,8 @@ class FeatureTest {
         assertEquals(CodexStage.SEEN, snap.entries.first { it.def.id == "cross_midnight" }.liveStage)
         assertEquals(CodexStage.SEEN, snap.entries.first { it.def.id == "both_ends" }.liveStage)
         assertEquals(CodexStage.SEEN, snap.entries.first { it.def.id == "deep_flow" }.liveStage)
-        assertEquals(CodexStage.SEEN, snap.entries.first { it.def.id == "spectrum" }.liveStage)
+        // 「电路」+「高数、英语」= 3 个不同大类，直接达到 14 谱系 COLLECTED
+        assertEquals(CodexStage.COLLECTED, snap.entries.first { it.def.id == "spectrum" }.liveStage)
 
         // 待核对记录绝不计入图鉴
         val pending = Segment(

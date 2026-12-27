@@ -380,7 +380,7 @@ fun SettingsSheet(
 
             Spacer(Modifier.height(16.dp))
             Text(
-                "学习正计时 · v$appVersion",
+                "学习正计时 v$appVersion",
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
                 fontWeight = FontWeight.Normal,

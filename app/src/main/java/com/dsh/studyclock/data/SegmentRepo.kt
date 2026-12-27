@@ -139,7 +139,7 @@ class SegmentRepo(private val helper: StudyDb) {
 
     fun update(id: Long, category: String, note: String) {
         val values = ContentValues().apply {
-            put("category", category.trim())
+            put("category", CategoryCodec.format(CategoryCodec.parse(category)))
             put("note", note.trim())
         }
         db().update("segments", values, "id = ?", arrayOf(id.toString()))
@@ -195,25 +195,26 @@ class SegmentRepo(private val helper: StudyDb) {
         return out
     }
 
-    fun recentCategories(limit: Int = 12): List<String> {
-        val out = ArrayList<String>()
+    /** 拆分多选大类后的单个标签候选，按最近使用时间倒序。 */
+    fun recentCategories(limit: Int = 18): List<String> {
+        val out = LinkedHashSet<String>()
         db().query(
-            false,
             "segments",
-            arrayOf("category", "MAX(start_ms) AS last_used"),
+            arrayOf("category"),
             "category <> ''",
             null,
-            "category",
             null,
-            "last_used DESC",
-            limit.toString(),
+            null,
+            "start_ms DESC",
+            "200",
         ).use { c ->
-            while (c.moveToNext()) {
-                val value = c.getString(0) ?: ""
-                if (value.isNotBlank()) out.add(value)
+            while (c.moveToNext() && out.size < limit) {
+                CategoryCodec.parse(c.getString(0) ?: "").forEach { tag ->
+                    if (out.size < limit) out.add(tag)
+                }
             }
         }
-        return out
+        return out.toList()
     }
 
     companion object {

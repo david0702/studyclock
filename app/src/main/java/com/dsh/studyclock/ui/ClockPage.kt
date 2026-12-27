@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dsh.studyclock.data.CategoryCodec
 import com.dsh.studyclock.data.Segment
 
 /** 计时页：彻底回归纯净极简，无等级/金币/卡片干扰。 */
@@ -351,6 +354,7 @@ private fun EmptyToday() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SegmentRow(
     seg: Segment,
@@ -364,6 +368,7 @@ private fun SegmentRow(
     val endsAfter = end > dayMath.dayEnd(now)
     val crosses = startsBefore || endsAfter
     val color = segmentColor(((seg.id - 1).mod(8)).toInt())
+    val tags = CategoryCodec.parse(seg.category)
     val todayPart = if (crosses) {
         val s = maxOf(seg.startMs, dayMath.dayStart(now))
         val e = minOf(end, dayMath.dayEnd(now))
@@ -387,34 +392,39 @@ private fun SegmentRow(
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(
                     text = Fmt.range(seg.startMs, end, crosses),
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     color = scheme.onSurface,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
-                Spacer(Modifier.width(10.dp))
                 Text(
                     text = Fmt.dur(seg.durationAt(now)),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
                 if (crosses && todayPart > 0 && todayPart < seg.durationAt(now)) {
-                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = "今日计 ${Fmt.dur(todayPart)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = scheme.primary.copy(alpha = 0.85f),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     )
                 }
-                if (seg.category.isNotBlank()) {
-                    Spacer(Modifier.width(6.dp))
+                tags.forEach { tag ->
                     Surface(
                         color = scheme.secondaryContainer,
                         shape = RoundedCornerShape(50),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     ) {
                         Text(
-                            text = seg.category,
+                            text = tag,
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSecondaryContainer,
                             maxLines = 1,
@@ -423,13 +433,12 @@ private fun SegmentRow(
                     }
                 }
                 if (seg.isRunning) {
-                    Spacer(Modifier.width(8.dp))
                     RunningChip()
                 } else if (seg.pendingReview) {
-                    Spacer(Modifier.width(8.dp))
                     Surface(
                         color = CodexColors.trimBg(),
                         shape = RoundedCornerShape(50),
+                        modifier = Modifier.align(Alignment.CenterVertically),
                     ) {
                         Text(
                             text = "待核对",

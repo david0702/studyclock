@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,12 +34,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.dsh.studyclock.data.CodexDef
 import com.dsh.studyclock.data.CodexEntryState
 import com.dsh.studyclock.data.CodexSetSummary
 import com.dsh.studyclock.data.CodexSnapshot
@@ -79,8 +82,8 @@ import com.dsh.studyclock.data.CodexTier
 import kotlinx.coroutines.launch
 
 /**
- * 图鉴主页：极简高定档案网格（24 格，4 组 × 6 张）。
- * 无金币、无等级、无红点数字，靠编号空槽 / 剪影初遇 / 全彩收录 / 镀层闪卡传递珍贵感。
+ * 图鉴主页：24 格编号档案（4 组 × 6 张）。
+ * 四态渐进：空槽 -> 剪影初遇 -> 全彩收录 -> 镀层闪卡（Trimmed）。
  */
 @Composable
 fun CodexPage(
@@ -121,12 +124,11 @@ fun CodexPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        // 极简顶部标题 + 编号总计
         item(key = "header") {
-            Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+            Column(Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
@@ -139,12 +141,19 @@ fun CodexPage(
                         modifier = Modifier.weight(1f),
                     )
                     if (snap.totalTrimmed > 0) {
-                        Text(
-                            text = "镀层 ${snap.totalTrimmed}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                            color = CodexColors.trimGold(),
+                        Surface(
+                            color = CodexColors.trimBg(),
+                            shape = RoundedCornerShape(50),
                             modifier = Modifier.padding(end = 10.dp, bottom = 2.dp),
-                        )
+                        ) {
+                            Text(
+                                text = "镀层 ${snap.totalTrimmed}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = CodexColors.trimGold(),
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                     Text(
                         text = "${snap.totalCollected.toString().padStart(2, '0')} / ${snap.totalCount}",
@@ -156,14 +165,13 @@ fun CodexPage(
                 Spacer(Modifier.height(10.dp))
                 LinearProgressIndicator(
                     progress = { animTotal },
-                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(50)),
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)),
                     color = scheme.primary,
-                    trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
+                    trackColor = scheme.outlineVariant.copy(alpha = 0.4f),
                 )
             }
         }
 
-        // 置顶展柜签名卡（仅在用户主动置顶时安静显示）
         snap.pinnedEntry?.let { pinned ->
             item(key = "pinned") {
                 PinnedSignatureStrip(
@@ -177,7 +185,6 @@ fun CodexPage(
             }
         }
 
-        // 四个套组，每组 3 列 × 2 行
         snap.sets.forEach { setSummary ->
             item(key = "set_${setSummary.set.name}") {
                 CodexSetSection(
@@ -199,11 +206,11 @@ fun CodexPage(
 
         item(key = "footer") {
             Text(
-                text = "仅依据真实有效记录生成，点开卡片可倾斜观光与手动登记",
+                text = "仅依据真实有效记录生成，点开卡片可拖拽倾斜观察反光",
                 style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                color = scheme.onSurfaceVariant.copy(alpha = 0.58f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 14.dp),
             )
         }
     }
@@ -230,19 +237,26 @@ private fun PinnedSignatureStrip(
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent = CodexColors.accent(entry.def.tier)
-    val bg = CodexColors.cardBg(entry.def.tier)
+    val bg = if (entry.isTrimmed && entry.def.tier != CodexTier.EX) CodexColors.trimBg() else CodexColors.cardBg(entry.def.tier)
     val isDark = isSystemInDarkTheme()
 
     Surface(
         onClick = onClick,
         color = bg,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (entry.isTrimmed) Modifier.border(
+                    1.dp,
+                    CodexColors.trimGold().copy(alpha = 0.55f),
+                    RoundedCornerShape(18.dp),
+                ) else Modifier
+            )
             .drawWithContent {
                 drawContent()
-                if (entry.isCollected && entry.def.tier != CodexTier.R) {
-                    val alpha = if (isDark) 0.16f else 0.28f
+                if (entry.isTrimmed || (entry.isCollected && entry.def.tier != CodexTier.R)) {
+                    val alpha = if (isDark) 0.16f else 0.30f
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(Color.Transparent, Color.White.copy(alpha = alpha), Color.Transparent),
@@ -254,10 +268,10 @@ private fun PinnedSignatureStrip(
             },
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CodexEmblem(entry.def.id, entry.def.tier, entry.displayStage, size = 38.dp)
+            CodexEmblem(entry.def.id, entry.def.tier, entry.displayStage, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -274,7 +288,7 @@ private fun PinnedSignatureStrip(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        entry.def.tier.code + if (entry.isTrimmed) " · 镀层".replace(" · ", " ") else "",
+                        entry.def.tier.code + if (entry.isTrimmed) " 镀层" else "",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = if (entry.isTrimmed) CodexColors.trimGold() else accent,
                     )
@@ -286,11 +300,18 @@ private fun PinnedSignatureStrip(
                     maxLines = 1,
                 )
             }
-            Text(
-                "展柜",
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
+            Surface(
+                color = scheme.surface.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(50),
+            ) {
+                Text(
+                    "展柜",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -321,20 +342,38 @@ private fun CodexSetSection(
                 letterSpacing = 1.sp,
                 modifier = Modifier.weight(1f),
             )
-            if (summary.allTrimmed) {
-                Text(
-                    "ALL TRIMMED",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                    color = CodexColors.trimGold(),
-                )
-            } else if (summary.allCollected) {
-                Text(
-                    "COMPLETE",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
-                    color = scheme.primary,
-                )
-            } else {
-                Text(
+            when {
+                summary.allTrimmed -> Surface(
+                    color = CodexColors.trimBg(),
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(
+                        "ALL TRIMMED",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = CodexColors.trimGold(),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                summary.allCollected -> Surface(
+                    color = scheme.primaryContainer.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(50),
+                ) {
+                    Text(
+                        "COMPLETE",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = scheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+                else -> Text(
                     "${summary.collectedCount} / ${summary.entries.size}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                     color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -381,7 +420,7 @@ private fun CodexGridTile(
     val sec = CodexColors.secondaryAccent(tier)
     val trimGold = CodexColors.trimGold()
 
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     val bg = when (stage) {
         CodexStage.LOCKED -> CodexColors.emptySlotBg()
         CodexStage.SEEN -> CodexColors.cardSurface()
@@ -410,21 +449,19 @@ private fun CodexGridTile(
             .clickable(onClick = onClick)
             .drawWithContent {
                 drawContent()
-                // 未发现槽位使用极淡虚线框强化「残缺空位」视觉
                 if (stage == CodexStage.LOCKED && !pending) {
                     val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f)
                     drawRoundRect(
-                        color = scheme.outlineVariant.copy(alpha = 0.5f),
-                        style = Stroke(width = 1.6f, pathEffect = dash),
-                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                        color = scheme.outlineVariant.copy(alpha = 0.48f),
+                        style = Stroke(width = 1.5f, pathEffect = dash),
+                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
                     )
                 }
-                // 高稀有度或镀层卡片周期性斜向丝绸扫光
                 val shouldShimmer = (stage == CodexStage.TRIMMED) ||
                     (stage == CodexStage.COLLECTED && (tier == CodexTier.SSR || tier == CodexTier.EX))
                 if (shouldShimmer) {
                     val sheenAlpha = when {
-                        stage == CodexStage.TRIMMED && isDark -> 0.20f
+                        stage == CodexStage.TRIMMED && isDark -> 0.22f
                         stage == CodexStage.TRIMMED -> 0.42f
                         isDark -> 0.14f
                         else -> 0.30f
@@ -440,15 +477,11 @@ private fun CodexGridTile(
                 }
             }
             .semantics {
-                val stateLabel = when {
-                    pending -> "有新进度待登记"
-                    else -> stage.label
-                }
+                val stateLabel = if (pending) "有新进度待登记" else stage.label
                 contentDescription = "图鉴 ${entry.def.number} ${if (stage == CodexStage.LOCKED && entry.def.hidden) "隐藏条目" else entry.def.name}，$stateLabel"
             }
             .padding(10.dp),
     ) {
-        // 顶部编号 + 稀有度码 / 待登记小圆点
         Row(
             Modifier.fillMaxWidth().align(Alignment.TopCenter),
             verticalAlignment = Alignment.CenterVertically,
@@ -483,33 +516,23 @@ private fun CodexGridTile(
             }
         }
 
-        // 中央图形（空槽留白，初遇剪影，收录/镀层全彩）
         Box(Modifier.align(Alignment.Center).padding(bottom = 12.dp)) {
             when (stage) {
-                CodexStage.LOCKED -> {
-                    Text(
-                        text = if (pending) "○" else if (entry.def.hidden) "—" else "○",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = if (pending) CodexColors.noticeDot() else scheme.onSurfaceVariant.copy(alpha = 0.28f),
-                    )
-                }
-                else -> {
-                    CodexEmblem(entry.def.id, tier, stage, size = 48.dp)
-                }
+                CodexStage.LOCKED -> Text(
+                    text = if (pending) "○" else if (entry.def.hidden) "—" else "○",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = if (pending) CodexColors.noticeDot() else scheme.onSurfaceVariant.copy(alpha = 0.28f),
+                )
+                else -> CodexEmblem(entry.def.id, tier, stage, size = 48.dp)
             }
         }
 
-        // 底部标题 + 细微进度
         Column(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = when {
-                    stage == CodexStage.LOCKED && entry.def.hidden -> "未现"
-                    stage == CodexStage.LOCKED -> entry.def.name
-                    else -> entry.def.name
-                },
+                text = if (stage == CodexStage.LOCKED && entry.def.hidden) "未现" else entry.def.name,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (stage.rank >= CodexStage.COLLECTED.rank) FontWeight.SemiBold else FontWeight.Normal,
                 color = when (stage) {
@@ -542,7 +565,9 @@ private fun CodexGridTile(
 }
 
 /**
- * 档案卡详情弹窗：手指拖拽实现 3D 视差倾斜与动态全息反光（类似 Pokémon TCG Pocket 沉浸卡）。
+ * 档案卡详情弹窗：
+ * 使用 `DialogProperties(usePlatformDefaultWidth = false)` + 全屏透明容器 + 充足外边距，
+ * 彻底消除手指拖拽 3D 倾斜时被系统 Dialog 矩形窗口裁切的隐藏遮挡框！
  */
 @Composable
 private fun CodexDetailDialog(
@@ -563,7 +588,6 @@ private fun CodexDetailDialog(
     val sec = CodexColors.secondaryAccent(tier)
     val trimGold = CodexColors.trimGold()
 
-    // 手指拖拽 3D 倾斜角度（松手弹簧回正）
     var tiltX by remember { mutableFloatStateOf(0f) }
     var tiltY by remember { mutableFloatStateOf(0f) }
     val animTiltX = remember { Animatable(0f) }
@@ -588,7 +612,7 @@ private fun CodexDetailDialog(
 
     val rotX = animTiltX.value
     val rotY = animTiltY.value
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(26.dp)
 
     val cardBgBrush = when (stage) {
         CodexStage.LOCKED -> Brush.verticalGradient(listOf(CodexColors.emptySlotBg(), CodexColors.emptySlotBg()))
@@ -616,12 +640,32 @@ private fun CodexDetailDialog(
         else -> Brush.linearGradient(listOf(scheme.outlineVariant, scheme.outlineVariant))
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            color = Color.Transparent,
-            modifier = Modifier.fillMaxWidth(),
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        // 全屏透明安全区：点击空白处关闭，同时为 3D 倾斜与投影预留充足未裁切空间
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 36.dp, vertical = 40.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -630,10 +674,12 @@ private fun CodexDetailDialog(
                             scaleY = revealScale.value
                             rotationY = rotY * 14f
                             rotationX = -rotX * 12f
-                            cameraDistance = 14f * density
+                            cameraDistance = 16f * density
+                            shadowElevation = 22.dp.toPx()
+                            shape = cardShape
+                            clip = true
                         }
-                        .clip(cardShape)
-                        .background(cardBgBrush)
+                        .background(cardBgBrush, cardShape)
                         .border(if (stage == CodexStage.TRIMMED) 1.8.dp else 1.dp, borderBrush, cardShape)
                         .pointerInput(Unit) {
                             detectDragGestures(
@@ -649,8 +695,8 @@ private fun CodexDetailDialog(
                                 },
                                 onDrag = { change, dragAmount ->
                                     change.consume()
-                                    tiltY = (tiltY + dragAmount.x / 220f).coerceIn(-1f, 1f)
-                                    tiltX = (tiltX + dragAmount.y / 220f).coerceIn(-1f, 1f)
+                                    tiltY = (tiltY + dragAmount.x / 200f).coerceIn(-1f, 1f)
+                                    tiltX = (tiltX + dragAmount.y / 200f).coerceIn(-1f, 1f)
                                     scope.launch { animTiltX.snapTo(tiltX) }
                                     scope.launch { animTiltY.snapTo(tiltY) }
                                 },
@@ -658,22 +704,21 @@ private fun CodexDetailDialog(
                         }
                         .drawWithContent {
                             drawContent()
-                            // 手指跟随的全息虹彩反光层
                             if (stage.rank >= CodexStage.COLLECTED.rank) {
-                                val shiftX = size.width * (0.5f + rotY * 0.55f)
-                                val shiftY = size.height * (0.5f + rotX * 0.45f)
+                                val shiftX = size.width * (0.5f + rotY * 0.6f)
+                                val shiftY = size.height * (0.5f + rotX * 0.5f)
                                 val sheenColors = if (tier == CodexTier.EX || stage == CodexStage.TRIMMED) {
                                     listOf(
                                         Color.Transparent,
-                                        accent.copy(alpha = 0.22f),
-                                        Color.White.copy(alpha = if (isDark) 0.22f else 0.40f),
-                                        sec.copy(alpha = 0.18f),
+                                        accent.copy(alpha = 0.24f),
+                                        Color.White.copy(alpha = if (isDark) 0.24f else 0.42f),
+                                        sec.copy(alpha = 0.20f),
                                         Color.Transparent,
                                     )
                                 } else {
                                     listOf(
                                         Color.Transparent,
-                                        Color.White.copy(alpha = if (isDark) 0.12f else 0.28f),
+                                        Color.White.copy(alpha = if (isDark) 0.14f else 0.30f),
                                         Color.Transparent,
                                     )
                                 }
@@ -685,12 +730,11 @@ private fun CodexDetailDialog(
                                     )
                                 )
                             }
-                            // 登记瞬间的柔和显影光
                             if (flashAlpha.value > 0.01f) {
                                 drawRect(color = Color.White.copy(alpha = flashAlpha.value))
                             }
                         }
-                        .padding(22.dp),
+                        .padding(horizontal = 22.dp, vertical = 24.dp),
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -717,6 +761,7 @@ private fun CodexDetailDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = if (stage == CodexStage.TRIMMED) trimGold else accent,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -725,7 +770,7 @@ private fun CodexDetailDialog(
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = when (justRevealedStage) {
-                                    CodexStage.SEEN -> "已初遇 · 新轮廓显影".replace(" · ", " ")
+                                    CodexStage.SEEN -> "已初遇 新轮廓显影"
                                     CodexStage.COLLECTED -> "已收录至档案"
                                     CodexStage.TRIMMED -> "已升级镀层闪卡"
                                     CodexStage.LOCKED -> ""
@@ -736,9 +781,8 @@ private fun CodexDetailDialog(
                             )
                         }
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(20.dp))
 
-                        // 视差浮层中央纹章
                         Box(
                             modifier = Modifier
                                 .size(132.dp)
@@ -784,7 +828,6 @@ private fun CodexDetailDialog(
 
                         Spacer(Modifier.height(14.dp))
 
-                        // 两段式（+镀层）档案短注
                         Text(
                             text = when (stage) {
                                 CodexStage.LOCKED -> if (entry.def.hidden) "线索未显。保持真实的学习与记录，它会在恰当的一刻出现。" else entry.def.clue
@@ -799,9 +842,8 @@ private fun CodexDetailDialog(
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(18.dp))
 
-                        // 三阶进度轴（初遇 -> 收录 -> 镀层）
                         StageTrack(
                             stage = stage,
                             current = entry.current,
@@ -828,26 +870,26 @@ private fun CodexDetailDialog(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(18.dp))
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (stage != CodexStage.LOCKED) {
                         OutlinedButton(
                             onClick = onTogglePin,
-                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                            colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = scheme.surface,
                                 contentColor = scheme.onSurface,
                             ),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(48.dp),
                         ) {
                             Text(if (entry.record.pinned) "撤下展柜" else "置顶展柜", maxLines = 1)
                         }
                     }
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(48.dp),
                     ) {
                         Text(if (justRevealedStage != null) "收妥" else "关闭", maxLines = 1)
                     }
@@ -861,7 +903,7 @@ private fun CodexDetailDialog(
 private fun StageTrack(
     stage: CodexStage,
     current: Int,
-    def: com.dsh.studyclock.data.CodexDef,
+    def: CodexDef,
     accent: Color,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -897,6 +939,10 @@ private fun StageNode(label: String, req: String, reached: Boolean, accent: Colo
         )
         Spacer(Modifier.height(3.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = if (reached) accent else muted)
-        Text(req, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 9.sp), color = if (reached) accent.copy(alpha = 0.8f) else muted)
+        Text(
+            req,
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 9.sp),
+            color = if (reached) accent.copy(alpha = 0.8f) else muted,
+        )
     }
 }

@@ -227,8 +227,8 @@ private fun WeekGrid(
     val scheme = MaterialTheme.colorScheme
     val outline = scheme.outline
     val primary = scheme.primary
-    val gapPx = with(LocalDensity.current) { 1.5.dp.toPx() }
-    val cornerPx = with(LocalDensity.current) { 3.dp.toPx() }
+    val gapPx = with(LocalDensity.current) { 1.8.dp.toPx() }
+    val cornerPx = with(LocalDensity.current) { 5.dp.toPx() }
     val todayTint = primary.copy(alpha = 0.05f)
     val todayIndex = columns.indexOfFirst { it.date == today }
 
@@ -372,8 +372,11 @@ private fun WeekGrid(
                         catPaint.textSize = 9.sp.toPx()
                         catTextPaint.set(catPaint)
                         val maxW = (bw - textPad * 2).coerceAtLeast(1f)
+                        val labelText = com.dsh.studyclock.data.CategoryCodec.parse(block.category)
+                            .joinToString("/")
+                            .ifBlank { block.category }
                         val shown = android.text.TextUtils.ellipsize(
-                            block.category,
+                            labelText,
                             catTextPaint,
                             maxW,
                             android.text.TextUtils.TruncateAt.END,
