@@ -18,7 +18,13 @@ class SegmentRepo(private val helper: StudyDb) {
         val note = c.getString(c.getColumnIndexOrThrow("note")) ?: ""
         val catIdx = c.getColumnIndex("category")
         val category = if (catIdx >= 0) c.getString(catIdx) ?: "" else ""
-        return Segment(id, startMs, endMs, note, category)
+        val confIdx = c.getColumnIndex("last_confirmed_ms")
+        val lastConfirmedMs = if (confIdx >= 0 && !c.isNull(confIdx)) c.getLong(confIdx) else 0L
+        val cntIdx = c.getColumnIndex("confirm_count")
+        val confirmCount = if (cntIdx >= 0 && !c.isNull(cntIdx)) c.getInt(cntIdx) else 0
+        val revIdx = c.getColumnIndex("pending_review")
+        val pendingReview = revIdx >= 0 && !c.isNull(revIdx) && c.getInt(revIdx) != 0
+        return Segment(id, startMs, endMs, note, category, lastConfirmedMs, confirmCount, pendingReview)
     }
 
     /** 当前正在进行的一段，没有则为 null。 */
@@ -30,6 +36,20 @@ class SegmentRepo(private val helper: StudyDb) {
         }
     }
 
+    /** 待核对的分段（超时未确认时暂停产生，按开始时间倒序）。 */
+    fun pendingReviews(): List<Segment> {
+        val out = ArrayList<Segment>()
+        db().query(
+            "segments",
+            null,
+            "end_ms IS NOT NULL AND pending_review = 1",
+            null, null, null, "start_ms DESC"
+        ).use { c ->
+            while (c.moveToNext()) out.add(read(c))
+        }
+        return out
+    }
+
     /** 开始一段；如果已经在跑，直接返回已有的一段。 */
     fun start(now: Long): Long {
         running()?.let { return it.id }
@@ -37,24 +57,60 @@ class SegmentRepo(private val helper: StudyDb) {
             put("start_ms", now)
             put("note", "")
             put("category", "")
+            put("last_confirmed_ms", now)
+            put("confirm_count", 0)
+            put("pending_review", 0)
         }
         return db().insert("segments", null, values)
+    }
+
+    /** 在进行中记录一次「还在学」确认，用于重置防忘提醒并提供小费。 */
+    fun confirmRunning(now: Long): Segment? {
+        val cur = running() ?: return null
+        val safeNow = maxOf(now, cur.startMs)
+        val values = ContentValues().apply {
+            put("last_confirmed_ms", safeNow)
+            put("confirm_count", cur.confirmCount + 1)
+        }
+        db().update("segments", values, "id = ?", arrayOf(cur.id.toString()))
+        return byId(cur.id)
     }
 
     /**
      * 暂停：把正在跑的一段收尾，end 记为 [now]。
      * 如果这一段短于 1 秒（误点），直接删掉，不留下无意义记录。
-     * @return true 表示正常收尾，false 表示没有在跑或已被丢弃
+     * @return 收尾后的 Segment；若没有在跑或不足 1 秒被丢弃则返回 null
      */
-    fun pause(now: Long): Boolean {
-        val cur = running() ?: return false
+    fun pause(now: Long, flagPendingReview: Boolean = false): Segment? {
+        val cur = running() ?: return null
         if (now - cur.startMs < DISCARD_UNDER_MS) {
             delete(cur.id)
-            return false
+            return null
         }
-        val values = ContentValues().apply { put("end_ms", now) }
+        val values = ContentValues().apply {
+            put("end_ms", now)
+            put("pending_review", if (flagPendingReview) 1 else 0)
+            if (!flagPendingReview) put("last_confirmed_ms", maxOf(cur.effectiveConfirmedAt(), now))
+        }
         db().update("segments", values, "id = ?", arrayOf(cur.id.toString()))
-        return true
+        return byId(cur.id)
+    }
+
+    /** 暂停并把结束时刻回退到 [targetEndMs]（如回退到上次确认时刻），直接视作已核对。 */
+    fun pauseTrimmedTo(targetEndMs: Long, now: Long): Segment? {
+        val cur = running() ?: return null
+        val clampedEnd = targetEndMs.coerceAtMost(now)
+        if (clampedEnd - cur.startMs < DISCARD_UNDER_MS) {
+            delete(cur.id)
+            return null
+        }
+        val values = ContentValues().apply {
+            put("end_ms", clampedEnd)
+            put("last_confirmed_ms", clampedEnd)
+            put("pending_review", 0)
+        }
+        db().update("segments", values, "id = ?", arrayOf(cur.id.toString()))
+        return byId(cur.id)
     }
 
     /** 与 [from, to) 有交集的段，按开始时间升序。进行中的段（end_ms 为空）天然算作有交集。 */
@@ -74,6 +130,19 @@ class SegmentRepo(private val helper: StudyDb) {
         return out
     }
 
+    /** 检查是否与其他分段重叠（用于编辑起止时间时给温和提示）。 */
+    fun hasOverlap(id: Long, startMs: Long, endMs: Long): Boolean {
+        db().query(
+            "segments",
+            arrayOf("id"),
+            "id <> ? AND start_ms < ? AND (end_ms IS NULL OR end_ms > ?)",
+            arrayOf(id.toString(), endMs.toString(), startMs.toString()),
+            null, null, null, "1"
+        ).use { c ->
+            return c.moveToFirst()
+        }
+    }
+
     fun byId(id: Long): Segment? {
         db().query("segments", null, "id = ?", arrayOf(id.toString()), null, null, null).use { c ->
             return if (c.moveToFirst()) read(c) else null
@@ -87,6 +156,38 @@ class SegmentRepo(private val helper: StudyDb) {
             put("note", note.trim())
         }
         db().update("segments", values, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** 修改起止时间（并可将 pending_review 清零、更新确认时间）。 */
+    fun updateTimes(id: Long, startMs: Long, endMs: Long?, confirmResolved: Boolean = true): Segment? {
+        val cur = byId(id) ?: return null
+        val values = ContentValues().apply {
+            put("start_ms", startMs)
+            if (endMs == null) {
+                putNull("end_ms")
+                val safeConfirm = cur.lastConfirmedMs.coerceAtLeast(startMs)
+                put("last_confirmed_ms", safeConfirm)
+            } else {
+                put("end_ms", endMs)
+                if (confirmResolved) {
+                    put("last_confirmed_ms", endMs)
+                    put("pending_review", 0)
+                }
+            }
+        }
+        db().update("segments", values, "id = ?", arrayOf(id.toString()))
+        return byId(id)
+    }
+
+    /** 直接确认一段待核对记录（保留当前时长）。 */
+    fun markReviewed(id: Long): Segment? {
+        val cur = byId(id) ?: return null
+        val values = ContentValues().apply {
+            put("pending_review", 0)
+            put("last_confirmed_ms", cur.endMs ?: cur.startMs)
+        }
+        db().update("segments", values, "id = ?", arrayOf(id.toString()))
+        return byId(id)
     }
 
     fun delete(id: Long) {
@@ -124,6 +225,6 @@ class SegmentRepo(private val helper: StudyDb) {
     }
 
     companion object {
-        private const val DISCARD_UNDER_MS = 1000L
+        const val DISCARD_UNDER_MS = 1000L
     }
 }

@@ -38,6 +38,14 @@
                 android:value="study_timer_running_indicator" />
         </service>
 
+        <receiver
+            android:name=".TimerCheckReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.dsh.studyclock.action.CHECK_IN_ALARM" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

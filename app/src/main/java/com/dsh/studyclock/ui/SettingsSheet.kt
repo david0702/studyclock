@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsSheet(
     rolloverHour: Int,
+    checkInIntervalMin: Int,
+    unconfirmedAlertMin: Int,
+    checkInAlertVibrate: Boolean,
+    showSettlementPopup: Boolean,
     appVersion: String,
     updateState: UpdateState,
     syncConfigured: Boolean,
@@ -43,6 +47,10 @@ fun SettingsSheet(
     backupFolder: String?,
     backupLastSaved: Long,
     onRolloverChange: (Int) -> Unit,
+    onCheckInIntervalChange: (Int) -> Unit,
+    onUnconfirmedAlertChange: (Int) -> Unit,
+    onCheckInVibrateChange: (Boolean) -> Unit,
+    onSettlementPopupChange: (Boolean) -> Unit,
     onToggleSync: (Boolean) -> Unit,
     onUploadNow: () -> Unit,
     onExport: () -> Unit,
@@ -87,6 +95,68 @@ fun SettingsSheet(
                         label = { Text("$h 点") },
                     )
                 }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = scheme.outline.copy(alpha = 0.15f))
+            Spacer(Modifier.height(16.dp))
+
+            // ---- 防忘关与提醒 ----
+            Text("防忘关与提醒", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "不申请系统使用情况权限：按固定间隔弹出确认通知，可在通知栏一键「还在学」「退到上次确认」或「暂停」。",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("定时确认间隔", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                com.dsh.studyclock.data.AppSettings.CHECKIN_OPTIONS.forEach { min ->
+                    val label = if (min == 0) "关闭" else if (min >= 60 && min % 60 == 0) "${min / 60} 小时" else "$min 分"
+                    FilterChip(
+                        selected = checkInIntervalMin == min,
+                        onClick = { onCheckInIntervalChange(min) },
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("超时未确认核对阈值", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                com.dsh.studyclock.data.AppSettings.ALERT_OPTIONS.forEach { min ->
+                    val label = if (min == 0) "关闭" else if (min >= 60 && min % 60 == 0) "${min / 60} 小时" else "$min 分"
+                    FilterChip(
+                        selected = unconfirmedAlertMin == min,
+                        onClick = { onUnconfirmedAlertChange(min) },
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("确认提醒震动", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(
+                    checked = checkInAlertVibrate,
+                    onCheckedChange = onCheckInVibrateChange,
+                )
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("暂停时弹出奖励结算卡片", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(
+                    checked = showSettlementPopup,
+                    onCheckedChange = onSettlementPopupChange,
+                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -269,7 +339,7 @@ fun SettingsSheet(
                     )
                     Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
-                        progress = (s.progress / 100f).coerceIn(0f, 1f),
+                        progress = { (s.progress / 100f).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(4.dp))

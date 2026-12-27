@@ -7,20 +7,27 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,22 +35,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import com.dsh.studyclock.BuildConfig
 import com.dsh.studyclock.TimerService
 import com.dsh.studyclock.data.AppSettings
 import com.dsh.studyclock.data.AutoBackup
 import com.dsh.studyclock.data.CsvExporter
 import com.dsh.studyclock.data.HabitRepo
+import com.dsh.studyclock.data.RewardCatalog
+import com.dsh.studyclock.data.RewardRepo
 import com.dsh.studyclock.data.SegmentRepo
 import com.dsh.studyclock.data.ServerSync
 import com.dsh.studyclock.data.UpdateChecker
@@ -52,22 +63,24 @@ import com.dsh.studyclock.data.UpdateState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudyRoot(
     repo: SegmentRepo,
     habits: HabitRepo,
+    rewards: RewardRepo,
     settings: AppSettings,
     initialTab: Int = -1,
     openSettingsOnStart: Boolean = false,
     checkUpdateOnStart: Boolean = false,
     debugUpdateUrl: String? = null,
+    debugTriggerCheckIn: Boolean = false,
 ) {
     // 同步读一次库：避免首帧先闪一下"0 段"再刷出数据
-    val state = remember { AppState(repo, settings).also { it.refresh() } }
-    var tab by rememberSaveable { mutableIntStateOf(if (initialTab in 0..2) initialTab else 0) }
+    val state = remember { AppState(repo, habits, rewards, settings).also { it.refresh() } }
+    var tab by rememberSaveable { mutableIntStateOf(if (initialTab in 0..3) initialTab else 0) }
     var editingId by remember { mutableStateOf<Long?>(null) }
     var showSettings by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -83,7 +96,6 @@ fun StudyRoot(
             val result = withContext(Dispatchers.IO) {
                 UpdateChecker.download(context, info) { st ->
                     updateState = st
-                    android.util.Log.d("UpdateChecker", "progress ${st.progress}% ${st.readBytes}/${st.totalBytes}B ${st.bytesPerSec}B/s")
                 }
             }
             updateState = result
@@ -117,13 +129,16 @@ fun StudyRoot(
         }
     }
 
-    // 调试入口（仅 debug 构建会传值）：直接开设置 / 触发检查 / 指定本地更新源
+    // 调试入口（仅 debug 构建会传值）
     LaunchedEffect(Unit) {
         if (!debugUpdateUrl.isNullOrBlank()) {
             UpdateChecker.urlOverride = debugUpdateUrl
         }
         if (openSettingsOnStart) showSettings = true
         if (checkUpdateOnStart) checkUpdateNow()
+        if (debugTriggerCheckIn && state.running != null) {
+            TimerService.triggerCheckInNow(context)
+        }
     }
 
     // 自动保存相关：选中目录后每次记录变化都覆盖写一份（防抖 1.5s）
@@ -135,7 +150,7 @@ fun StudyRoot(
             AutoBackup.setFolder(context, uri)
             val dayMathRef = state.dayMath
             scope.launch {
-                withContext(Dispatchers.IO) { AutoBackup.saveNow(context, repo, dayMathRef) }
+                withContext(Dispatchers.IO) { AutoBackup.saveNow(context, repo, dayMathRef, rewards) }
                 backupTick++
             }
         }
@@ -153,7 +168,7 @@ fun StudyRoot(
         if (state.version > 0 && AutoBackup.isConfigured(context)) {
             delay(1500L)
             val dayMathRef = state.dayMath
-            withContext(Dispatchers.IO) { AutoBackup.saveNow(context, repo, dayMathRef) }
+            withContext(Dispatchers.IO) { AutoBackup.saveNow(context, repo, dayMathRef, rewards) }
             backupTick++
         }
     }
@@ -169,16 +184,27 @@ fun StudyRoot(
         }
     }
 
-    // 计时状态一变就同步前台服务：跑起来 → 常驻通知保活；暂停 → 收起通知
-    LaunchedEffect(state.running != null) {
+    // 计时状态或确认设置变化时，同步前台服务及定时确认闹钟
+    LaunchedEffect(
+        state.running?.id,
+        state.running?.confirmCount,
+        state.checkInIntervalMin,
+        state.unconfirmedAlertMin,
+        state.checkInAlertVibrate,
+    ) {
         if (state.running != null) TimerService.start(context) else TimerService.stop(context)
     }
 
-    // 从通知栏的「暂停」回来时，刷新界面
+    // 从通知栏点「还在学 / 暂停 / 回退」回来时，刷新界面并在需要时弹核对框
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
                 state.refresh()
+                val needsReview = intent?.getBooleanExtra(TimerService.EXTRA_NEEDS_REVIEW, false) == true
+                val pausedId = intent?.getLongExtra(TimerService.EXTRA_PAUSED_ID, -1L) ?: -1L
+                if (needsReview && pausedId > 0L) {
+                    state.openReviewFor(pausedId)
+                }
             }
         }
         ContextCompat.registerReceiver(
@@ -200,7 +226,7 @@ fun StudyRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Android 13+ 需要通知权限，否则常驻通知不显示；首次进入时问一次
+    // Android 13+ 需要通知权限，否则常驻通知与提醒不显示；首次进入时问一次
     val permsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -212,6 +238,8 @@ fun StudyRoot(
             permsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+
+    val unclaimedCount = state.rewardSnapshot?.unclaimedCount ?: 0
 
     Scaffold(
         bottomBar = {
@@ -234,6 +262,28 @@ fun StudyRoot(
                     icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                     label = { Text("清单") },
                 )
+                NavigationBarItem(
+                    selected = tab == 3,
+                    onClick = { tab = 3 },
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (unclaimedCount > 0) {
+                                    Badge(
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "$unclaimedCount 项奖励待领取"
+                                        }
+                                    ) {
+                                        Text(if (unclaimedCount > 9) "9+" else "$unclaimedCount")
+                                    }
+                                }
+                            }
+                        ) {
+                            RewardNavGlyph(size = 22.dp, tint = LocalContentColor.current)
+                        }
+                    },
+                    label = { Text("奖励") },
+                )
             }
         }
     ) { inner ->
@@ -242,6 +292,7 @@ fun StudyRoot(
                 0 -> ClockPage(
                     state = state,
                     onOpenSettings = { showSettings = true },
+                    onOpenRewards = { tab = 3 },
                     onEditSegment = { editingId = it },
                 )
 
@@ -250,15 +301,32 @@ fun StudyRoot(
                     onEditSegment = { editingId = it },
                 )
 
-                else -> HabitPage(
+                2 -> HabitPage(
                     repo = habits,
                     dayMath = state.dayMath,
                     now = state.now,
+                    onDataChanged = { allDone ->
+                        if (allDone) {
+                            val bonus = state.onHabitAllCompleted()
+                            if (bonus) {
+                                Toast.makeText(
+                                    context,
+                                    "今日清单全清！额外 +${RewardCatalog.HABIT_ALL_BONUS_COINS} 学习币",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        } else {
+                            state.refresh()
+                        }
+                    },
                 )
+
+                else -> RewardPage(state = state)
             }
         }
     }
 
+    // ---- 分段编辑面板（支持起止时间编辑 + 两级备注） ----
     val editingSegment = remember(editingId, state.version) {
         editingId?.let { state.segment(it) }
     }
@@ -269,9 +337,10 @@ fun StudyRoot(
             now = state.now,
             dayMath = state.dayMath,
             knownCategories = knownCategories,
+            hasOverlap = { s, e -> state.hasOverlap(editingSegment.id, s, e) },
             onDismiss = { editingId = null },
-            onSave = { category, note ->
-                state.setNote(editingSegment.id, category, note)
+            onSave = { category, note, startMs, endMs, timeChanged ->
+                state.saveSegmentEdit(editingSegment.id, category, note, startMs, endMs, timeChanged)
                 editingId = null
             },
             onDelete = {
@@ -283,6 +352,61 @@ fun StudyRoot(
         LaunchedEffect(editingId) { editingId = null }
     }
 
+    // ---- 超时未确认核对弹窗 ----
+    state.reviewingSegment?.let { seg ->
+        ReviewSegmentDialog(
+            segment = seg,
+            now = state.now,
+            onTrimTo = { targetEnd -> state.resolveReviewTrim(seg, targetEnd) },
+            onKeepAll = { state.resolveReviewKeep(seg) },
+            onEditManual = {
+                state.reviewingSegment = null
+                editingId = seg.id
+            },
+            onDelete = { state.resolveReviewDelete(seg) },
+            onDismiss = { state.reviewingSegment = null },
+        )
+    }
+
+    // ---- 结算反馈卡片 ----
+    state.lastSettlement?.let { result ->
+        SettlementDialog(
+            result = result,
+            onGoRewards = {
+                state.lastSettlement = null
+                tab = 3
+            },
+            onDismiss = { state.lastSettlement = null },
+        )
+    }
+
+    // ---- 宝箱 / 任务 / 成就 收获弹窗 ----
+    state.lastLoot?.let { loot ->
+        LootDialog(loot = loot, onDismiss = { state.lastLoot = null })
+    }
+
+    // ---- 书桌盲盒揭晓动画弹窗 ----
+    state.lastGacha?.let { gacha ->
+        val snap = state.rewardSnapshot
+        val canPullAgain = snap != null && (snap.gachaTickets > 0 || snap.coinBalance >= RewardCatalog.GACHA_COST)
+        val nextLabel = if ((snap?.gachaTickets ?: 0) > 0) "用券再抽" else "${RewardCatalog.GACHA_COST}币再抽"
+        GachaRevealDialog(
+            result = gacha,
+            canPullAgain = canPullAgain,
+            nextPullLabel = nextLabel,
+            onEquip = { state.equipCollectible(it) },
+            onPullAgain = {
+                val next = state.pullGacha()
+                if (next == null) {
+                    Toast.makeText(context, "学习币不足", Toast.LENGTH_SHORT).show()
+                    state.lastGacha = null
+                }
+            },
+            onDismiss = { state.lastGacha = null },
+        )
+    }
+
+    // ---- 设置面板 ----
     if (showSettings) {
         val backupFolder = remember(backupTick, state.version) { AutoBackup.folderName(context) }
         val backupLast = remember(backupTick, state.version) { AutoBackup.lastSavedAt(context) }
@@ -291,6 +415,10 @@ fun StudyRoot(
         val syncLastError = remember(syncTick) { ServerSync.lastError(context) }
         SettingsSheet(
             rolloverHour = state.rolloverHour,
+            checkInIntervalMin = state.checkInIntervalMin,
+            unconfirmedAlertMin = state.unconfirmedAlertMin,
+            checkInAlertVibrate = state.checkInAlertVibrate,
+            showSettlementPopup = state.showSettlementPopup,
             appVersion = BuildConfig.VERSION_NAME,
             updateState = updateState,
             syncConfigured = ServerSync.isConfigured(context),
@@ -301,6 +429,10 @@ fun StudyRoot(
             backupFolder = backupFolder,
             backupLastSaved = backupLast,
             onRolloverChange = { state.setRollover(it) },
+            onCheckInIntervalChange = { state.setCheckInInterval(it) },
+            onUnconfirmedAlertChange = { state.setUnconfirmedAlert(it) },
+            onCheckInVibrateChange = { state.setCheckInVibrate(it) },
+            onSettlementPopupChange = { state.setSettlementPopup(it) },
             onToggleSync = {
                 ServerSync.setEnabled(context, it)
                 syncTick++
@@ -330,7 +462,7 @@ fun StudyRoot(
             onBackupNow = {
                 val dayMathRef = state.dayMath
                 scope.launch {
-                    withContext(Dispatchers.IO) { AutoBackup.saveNow(context, repo, dayMathRef) }
+                    withContext(Dispatchers.IO) { AutoBackup.saveNow(context, repo, dayMathRef, rewards) }
                     backupTick++
                 }
             },

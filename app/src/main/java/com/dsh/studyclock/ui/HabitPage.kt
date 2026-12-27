@@ -52,7 +52,12 @@ import java.time.LocalDate
  * 每日必做清单：每天自动出现同样几项，打勾即算完成（不记时段，凭自觉）。
  */
 @Composable
-fun HabitPage(repo: HabitRepo, dayMath: DayMath, now: Long) {
+fun HabitPage(
+    repo: HabitRepo,
+    dayMath: DayMath,
+    now: Long,
+    onDataChanged: (allCompleted: Boolean) -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
     var tick by remember { mutableIntStateOf(0) }
     val today: LocalDate = dayMath.studyDate(now)
@@ -99,12 +104,12 @@ fun HabitPage(repo: HabitRepo, dayMath: DayMath, now: Long) {
 
         if (habits.isNotEmpty()) {
             LinearProgressIndicator(
-                progress = if (habits.isEmpty()) 0f else doneCount.toFloat() / habits.size,
+                progress = { if (habits.isEmpty()) 0f else doneCount.toFloat() / habits.size },
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(50)),
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (doneCount == habits.size) "今天的清单都完成了 🎉" else "还差 ${habits.size - doneCount} 项",
+                if (doneCount == habits.size) "今天的清单都完成了（全清奖励已入账）" else "还差 ${habits.size - doneCount} 项",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -141,8 +146,10 @@ fun HabitPage(repo: HabitRepo, dayMath: DayMath, now: Long) {
                         streak = repo.streak(days, today),
                         last7 = repo.lastNDays(days, today, 7),
                         onToggle = {
-                            repo.toggle(habit.id, dayKey, System.currentTimeMillis())
+                            val checkedNow = repo.toggle(habit.id, dayKey, System.currentTimeMillis())
                             tick++
+                            val nowDoneCount = repo.checkedOn(dayKey).let { set -> habits.count { set.contains(it.id) } }
+                            onDataChanged(checkedNow && habits.isNotEmpty() && nowDoneCount == habits.size)
                         },
                         onRename = { renaming = habit },
                         onDelete = { deleting = habit },

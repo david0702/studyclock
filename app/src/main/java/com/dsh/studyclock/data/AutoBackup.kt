@@ -14,9 +14,9 @@ import java.util.Locale
 
 /**
  * 「自动保存到文件夹」：用户通过系统文件选择器指定一个目录（最好是 Syncthing 正在同步的目录），
- * 之后每次记录有变化，就把下面两个文件**覆盖写**进去：
+ * 之后每次记录有变化，就把下面两个文件覆盖写进去：
  *   - studyclock-latest.csv   给人看的表格（Excel 直接开）
- *   - studyclock-backup.json  给程序用的完整备份（含 id/起止/大类/备注，将来可做导入）
+ *   - studyclock-backup.json  给程序用的完整备份（含分段确认字段 + 奖励图鉴摘要）
  *
  * 用 SAF（Storage Access Framework）拿持久化写权限，不需要任何存储权限。
  */
@@ -80,11 +80,11 @@ object AutoBackup {
      * 需要调用方在后台线程执行。
      * @return true 写入成功
      */
-    fun saveNow(context: Context, repo: SegmentRepo, dayMath: DayMath): Boolean {
+    fun saveNow(context: Context, repo: SegmentRepo, dayMath: DayMath, rewards: RewardRepo? = null): Boolean {
         val tree = folderUri(context) ?: return false
         return runCatching {
             val csv = CsvExporter.csvText(repo, dayMath).toByteArray(Charsets.UTF_8)
-            val json = jsonText(repo, dayMath).toByteArray(Charsets.UTF_8)
+            val json = jsonText(repo, dayMath, rewards).toByteArray(Charsets.UTF_8)
             writeFile(context, tree, CSV_NAME, "text/csv", csv)
             writeFile(context, tree, JSON_NAME, "application/json", json)
             prefs(context).edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
@@ -142,9 +142,9 @@ object AutoBackup {
     }
 
     /** 完整备份 JSON（云端上传 ServerSync 也复用它）。 */
-    fun jsonText(repo: SegmentRepo, dayMath: DayMath): String {
+    fun jsonText(repo: SegmentRepo, dayMath: DayMath, rewards: RewardRepo? = null): String {
         val root = JSONObject()
-        root.put("schema", 1)
+        root.put("schema", 2)
         root.put("app", "studyclock")
         root.put("exportedAt", System.currentTimeMillis())
         root.put("exportedAtText", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date()))
@@ -158,10 +158,16 @@ object AutoBackup {
                     put("end", seg.endMs ?: JSONObject.NULL)
                     put("category", seg.category)
                     put("note", seg.note)
+                    put("lastConfirmed", seg.lastConfirmedMs)
+                    put("confirmCount", seg.confirmCount)
+                    put("pendingReview", seg.pendingReview)
                 }
             )
         }
         root.put("segments", arr)
+        if (rewards != null) {
+            root.put("rewards", rewards.exportSummary())
+        }
         return root.toString(2)
     }
 
