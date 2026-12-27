@@ -15,10 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.dsh.studyclock.data.AppSettings
-import com.dsh.studyclock.data.DayMath
-import com.dsh.studyclock.data.HabitRepo
 import com.dsh.studyclock.data.ReminderMath
-import com.dsh.studyclock.data.RewardRepo
 import com.dsh.studyclock.data.Segment
 import com.dsh.studyclock.data.SegmentRepo
 import com.dsh.studyclock.data.StudyDb
@@ -29,26 +26,17 @@ import java.util.Locale
 
 /**
  * 计时进行中的前台服务：
- *  - 让系统知道"这个 App 正在干活"，降低被回收概率（保活）；
- *  - 常驻通知用系统 chronometer 显示当前段已走时长，带「还在学」和「暂停」快捷按钮；
- *  - 配合 AlarmManager（无需精确闹钟权限）按用户设置间隔弹「定时确认提醒」，
- *    支持在通知栏直接「还在学」「回退到上次确认」「按现在暂停」。
- *
- * 真正的时长仍以数据库时间戳为准，服务/进程被杀也不丢秒。
+ *  - 常驻通知显示当前段已走时长，带「还在学」和「暂停并记一段」按钮；
+ *  - 配合 AlarmManager 按设置间隔弹「定时确认提醒」，支持通知栏一键确认、退到上次确认或暂停。
  */
 class TimerService : Service() {
 
     private lateinit var repo: SegmentRepo
-    private lateinit var habits: HabitRepo
-    private lateinit var rewards: RewardRepo
     private lateinit var settings: AppSettings
 
     override fun onCreate() {
         super.onCreate()
-        val db = StudyDb(applicationContext)
-        repo = SegmentRepo(db)
-        habits = HabitRepo(db)
-        rewards = RewardRepo(db)
+        repo = SegmentRepo(StudyDb(applicationContext))
         settings = AppSettings(applicationContext)
         createChannels()
     }
@@ -80,9 +68,7 @@ class TimerService : Service() {
                         cur.startMs, cur.effectiveConfirmedAt(), now, settings.unconfirmedAlertMin
                     )
                     val paused = repo.pause(now, flagPendingReview = flagged)
-                    if (paused != null && !flagged) {
-                        settleSafely(paused, now)
-                    } else if (paused != null && flagged) {
+                    if (paused != null && flagged) {
                         postReviewReminderNotif(paused, now)
                     }
                     notifyAppChanged(pausedId = paused?.id ?: -1L, needsReview = flagged)
@@ -100,9 +86,6 @@ class TimerService : Service() {
                         cur.startMs, cur.effectiveConfirmedAt(), now, settings.checkInIntervalMin
                     )
                     val paused = repo.pauseTrimmedTo(trimEnd, now)
-                    if (paused != null) {
-                        settleSafely(paused, now)
-                    }
                     notifyAppChanged(pausedId = paused?.id ?: -1L, needsReview = false)
                 }
                 stopForegroundNow()
@@ -124,7 +107,6 @@ class TimerService : Service() {
             }
 
             else -> {
-                // ACTION_SYNC 或系统重启服务（intent 为 null）
                 val seg = repo.running()
                 if (seg == null) {
                     cancelCheckInNotif()
@@ -140,14 +122,6 @@ class TimerService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    private fun settleSafely(seg: Segment, now: Long) {
-        val dayMath = DayMath(settings.rolloverHour)
-        val todayKey = dayMath.studyDate(now).toString()
-        val activeHabits = habits.habits().size
-        val doneHabits = habits.checkedOn(todayKey).size
-        rewards.settleSegment(seg, repo.all(), activeHabits, doneHabits, dayMath, now)
-    }
 
     private fun startAsForeground(seg: Segment) {
         val type = if (Build.VERSION.SDK_INT >= 34) {
@@ -166,14 +140,12 @@ class TimerService : Service() {
     private fun buildRunningNotification(seg: Segment): Notification {
         val openApp = openAppIntent(0)
         val confirmAction = PendingIntent.getService(
-            this,
-            10,
+            this, 10,
             Intent(this, TimerService::class.java).setAction(ACTION_CONFIRM),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val pauseAction = PendingIntent.getService(
-            this,
-            11,
+            this, 11,
             Intent(this, TimerService::class.java).setAction(ACTION_PAUSE),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -224,7 +196,7 @@ class TimerService : Service() {
         val body = if (isOverdue) {
             "确认仍在学，或一键回退到 ${clock(trimEnd)} 并暂停。"
         } else {
-            "点「还在学」领小费并延后提醒，切去干别的了可以直接暂停。"
+            "点「还在学」延后提醒，切去干别的了可以直接暂停。"
         }
 
         val channelId = if (settings.checkInAlertVibrate) CHECKIN_CHANNEL_ID else CHECKIN_SILENT_CHANNEL_ID
@@ -268,7 +240,7 @@ class TimerService : Service() {
         val notif = NotificationCompat.Builder(this, CHECKIN_SILENT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_timer)
             .setContentTitle("已暂停，请回 App 核对时长")
-            .setContentText("这段时长 ${Fmt.dur(seg.durationAt(now))} 超过未确认阈值，核对后发放奖励。")
+            .setContentText("这段时长 ${Fmt.dur(seg.durationAt(now))} 超过未确认阈值，确认后再计入图鉴。")
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(2))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -293,7 +265,6 @@ class TimerService : Service() {
             cancelAlarm()
             return
         }
-        // 如果之前已经弹过提醒且未超过阈值，从 now 算下一次间隔避免立刻重弹
         val safeTrigger = if (triggerAt < now + 30_000L) now + interval * 60_000L else triggerAt
         val pi = alarmPendingIntent()
         alarm.cancel(pi)
@@ -306,8 +277,7 @@ class TimerService : Service() {
 
     private fun alarmPendingIntent(): PendingIntent =
         PendingIntent.getBroadcast(
-            this,
-            99,
+            this, 99,
             Intent(this, TimerCheckReceiver::class.java)
                 .setAction(TimerCheckReceiver.ACTION_CHECK_IN_ALARM),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -315,8 +285,7 @@ class TimerService : Service() {
 
     private fun openAppIntent(requestCode: Int): PendingIntent =
         PendingIntent.getActivity(
-            this,
-            requestCode,
+            this, requestCode,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
@@ -326,11 +295,7 @@ class TimerService : Service() {
     private fun createChannels() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "计时进行中",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
+            NotificationChannel(CHANNEL_ID, "计时进行中", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "正计时进行时的常驻通知"
                 setShowBadge(false)
                 enableVibration(false)
@@ -338,21 +303,13 @@ class TimerService : Service() {
             }
         )
         manager.createNotificationChannel(
-            NotificationChannel(
-                CHECKIN_CHANNEL_ID,
-                "防忘关定时确认",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
+            NotificationChannel(CHECKIN_CHANNEL_ID, "防忘关定时确认", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "长时间学习未确认时提醒是否忘记暂停"
                 enableVibration(true)
             }
         )
         manager.createNotificationChannel(
-            NotificationChannel(
-                CHECKIN_SILENT_CHANNEL_ID,
-                "防忘关提醒（静默）",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
+            NotificationChannel(CHECKIN_SILENT_CHANNEL_ID, "防忘关提醒（静默）", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "无震动静音版的确认与核对通知"
                 enableVibration(false)
                 setSound(null, null)
@@ -395,7 +352,6 @@ class TimerService : Service() {
         const val EXTRA_PAUSED_ID = "extra_paused_id"
         const val EXTRA_NEEDS_REVIEW = "extra_needs_review"
 
-        /** 开始/刷新前台服务及定时确认闹钟（幂等）。 */
         fun start(context: Context) {
             ContextCompat.startForegroundService(
                 context,
@@ -403,15 +359,6 @@ class TimerService : Service() {
             )
         }
 
-        /** 主动通知服务更新提醒（如用户在设置里改了间隔、或在 App 里点了「还在学」）。 */
-        fun refreshAlarm(context: Context) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, TimerService::class.java).setAction(ACTION_SYNC),
-            )
-        }
-
-        /** 调试用：立刻触发一次防忘确认通知（仅 debug 入口调用）。 */
         fun triggerCheckInNow(context: Context) {
             ContextCompat.startForegroundService(
                 context,
@@ -422,8 +369,7 @@ class TimerService : Service() {
         fun stop(context: Context) {
             val alarm = context.getSystemService(AlarmManager::class.java)
             val pi = PendingIntent.getBroadcast(
-                context,
-                99,
+                context, 99,
                 Intent(context, TimerCheckReceiver::class.java)
                     .setAction(TimerCheckReceiver.ACTION_CHECK_IN_ALARM),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,

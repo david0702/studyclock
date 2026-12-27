@@ -1,0 +1,902 @@
+package com.dsh.studyclock.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.dsh.studyclock.data.CodexEntryState
+import com.dsh.studyclock.data.CodexSetSummary
+import com.dsh.studyclock.data.CodexSnapshot
+import com.dsh.studyclock.data.CodexStage
+import com.dsh.studyclock.data.CodexTier
+import kotlinx.coroutines.launch
+
+/**
+ * 图鉴主页：极简高定档案网格（24 格，4 组 × 6 张）。
+ * 无金币、无等级、无红点数字，靠编号空槽 / 剪影初遇 / 全彩收录 / 镀层闪卡传递珍贵感。
+ */
+@Composable
+fun CodexPage(
+    snapshot: CodexSnapshot?,
+    onAcknowledge: (CodexEntryState) -> Unit,
+    onTogglePin: (String) -> Unit,
+) {
+    val snap = snapshot ?: return
+    val scheme = MaterialTheme.colorScheme
+    var inspectingId by remember { mutableStateOf<String?>(null) }
+    var revealingStage by remember { mutableStateOf<CodexStage?>(null) }
+
+    val infinite = rememberInfiniteTransition(label = "codexShimmer")
+    val shimmerPhase by infinite.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerPhase",
+    )
+    val pulse by infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pendingPulse",
+    )
+
+    val animTotal by animateFloatAsState(
+        targetValue = snap.totalFraction,
+        animationSpec = tween(550),
+        label = "totalProgress",
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        // 极简顶部标题 + 编号总计
+        item(key = "header") {
+            Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(
+                        text = "图鉴",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 2.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (snap.totalTrimmed > 0) {
+                        Text(
+                            text = "镀层 ${snap.totalTrimmed}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = CodexColors.trimGold(),
+                            modifier = Modifier.padding(end = 10.dp, bottom = 2.dp),
+                        )
+                    }
+                    Text(
+                        text = "${snap.totalCollected.toString().padStart(2, '0')} / ${snap.totalCount}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurface,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { animTotal },
+                    modifier = Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(50)),
+                    color = scheme.primary,
+                    trackColor = scheme.outlineVariant.copy(alpha = 0.45f),
+                )
+            }
+        }
+
+        // 置顶展柜签名卡（仅在用户主动置顶时安静显示）
+        snap.pinnedEntry?.let { pinned ->
+            item(key = "pinned") {
+                PinnedSignatureStrip(
+                    entry = pinned,
+                    shimmerPhase = shimmerPhase,
+                    onClick = {
+                        revealingStage = null
+                        inspectingId = pinned.def.id
+                    },
+                )
+            }
+        }
+
+        // 四个套组，每组 3 列 × 2 行
+        snap.sets.forEach { setSummary ->
+            item(key = "set_${setSummary.set.name}") {
+                CodexSetSection(
+                    summary = setSummary,
+                    shimmerPhase = shimmerPhase,
+                    pulse = pulse,
+                    onOpenEntry = { entry ->
+                        if (entry.hasPendingReveal) {
+                            revealingStage = entry.liveStage
+                            onAcknowledge(entry)
+                        } else {
+                            revealingStage = null
+                        }
+                        inspectingId = entry.def.id
+                    },
+                )
+            }
+        }
+
+        item(key = "footer") {
+            Text(
+                text = "仅依据真实有效记录生成，点开卡片可倾斜观光与手动登记",
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp),
+            )
+        }
+    }
+
+    val inspecting = inspectingId?.let { id -> snap.entries.firstOrNull { it.def.id == id } }
+    if (inspecting != null) {
+        CodexDetailDialog(
+            entry = inspecting,
+            justRevealedStage = revealingStage,
+            onTogglePin = { onTogglePin(inspecting.def.id) },
+            onDismiss = {
+                inspectingId = null
+                revealingStage = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun PinnedSignatureStrip(
+    entry: CodexEntryState,
+    shimmerPhase: Float,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val accent = CodexColors.accent(entry.def.tier)
+    val bg = CodexColors.cardBg(entry.def.tier)
+    val isDark = isSystemInDarkTheme()
+
+    Surface(
+        onClick = onClick,
+        color = bg,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawWithContent {
+                drawContent()
+                if (entry.isCollected && entry.def.tier != CodexTier.R) {
+                    val alpha = if (isDark) 0.16f else 0.28f
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = alpha), Color.Transparent),
+                            start = Offset(size.width * (shimmerPhase - 0.35f), 0f),
+                            end = Offset(size.width * (shimmerPhase + 0.35f), size.height),
+                        )
+                    )
+                }
+            },
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CodexEmblem(entry.def.id, entry.def.tier, entry.displayStage, size = 38.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "No.${entry.def.number}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = accent,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        entry.def.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        entry.def.tier.code + if (entry.isTrimmed) " · 镀层".replace(" · ", " ") else "",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = if (entry.isTrimmed) CodexColors.trimGold() else accent,
+                    )
+                }
+                Text(
+                    entry.bestMetric,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Text(
+                "展柜",
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodexSetSection(
+    summary: CodexSetSummary,
+    shimmerPhase: Float,
+    pulse: Float,
+    onOpenEntry: (CodexEntryState) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                summary.set.code,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = if (summary.allCollected) CodexColors.trimGold() else scheme.onSurfaceVariant.copy(alpha = 0.65f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                summary.set.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 1.sp,
+                modifier = Modifier.weight(1f),
+            )
+            if (summary.allTrimmed) {
+                Text(
+                    "ALL TRIMMED",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                    color = CodexColors.trimGold(),
+                )
+            } else if (summary.allCollected) {
+                Text(
+                    "COMPLETE",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                    color = scheme.primary,
+                )
+            } else {
+                Text(
+                    "${summary.collectedCount} / ${summary.entries.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+        }
+
+        summary.entries.chunked(3).forEach { rowEntries ->
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowEntries.forEach { entry ->
+                    CodexGridTile(
+                        entry = entry,
+                        shimmerPhase = shimmerPhase,
+                        pulse = pulse,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenEntry(entry) },
+                    )
+                }
+                repeat(3 - rowEntries.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodexGridTile(
+    entry: CodexEntryState,
+    shimmerPhase: Float,
+    pulse: Float,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isDark = isSystemInDarkTheme()
+    val stage = entry.displayStage
+    val tier = entry.def.tier
+    val pending = entry.hasPendingReveal
+    val accent = CodexColors.accent(tier)
+    val sec = CodexColors.secondaryAccent(tier)
+    val trimGold = CodexColors.trimGold()
+
+    val shape = RoundedCornerShape(16.dp)
+    val bg = when (stage) {
+        CodexStage.LOCKED -> CodexColors.emptySlotBg()
+        CodexStage.SEEN -> CodexColors.cardSurface()
+        CodexStage.COLLECTED -> CodexColors.cardBg(tier)
+        CodexStage.TRIMMED -> if (tier == CodexTier.EX) CodexColors.cardBg(tier) else CodexColors.trimBg()
+    }
+
+    val borderMod = when {
+        pending -> Modifier.border(1.dp, CodexColors.noticeDot().copy(alpha = pulse * 0.65f), shape)
+        stage == CodexStage.TRIMMED && tier == CodexTier.EX -> Modifier.border(
+            width = 1.6.dp,
+            brush = Brush.linearGradient(listOf(accent, sec, trimGold, accent)),
+            shape = shape,
+        )
+        stage == CodexStage.TRIMMED -> Modifier.border(1.5.dp, trimGold.copy(alpha = 0.88f), shape)
+        stage == CodexStage.COLLECTED && tier != CodexTier.R -> Modifier.border(0.9.dp, accent.copy(alpha = 0.42f), shape)
+        else -> Modifier
+    }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(0.84f)
+            .clip(shape)
+            .background(bg)
+            .then(borderMod)
+            .clickable(onClick = onClick)
+            .drawWithContent {
+                drawContent()
+                // 未发现槽位使用极淡虚线框强化「残缺空位」视觉
+                if (stage == CodexStage.LOCKED && !pending) {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 9f), 0f)
+                    drawRoundRect(
+                        color = scheme.outlineVariant.copy(alpha = 0.5f),
+                        style = Stroke(width = 1.6f, pathEffect = dash),
+                        cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+                    )
+                }
+                // 高稀有度或镀层卡片周期性斜向丝绸扫光
+                val shouldShimmer = (stage == CodexStage.TRIMMED) ||
+                    (stage == CodexStage.COLLECTED && (tier == CodexTier.SSR || tier == CodexTier.EX))
+                if (shouldShimmer) {
+                    val sheenAlpha = when {
+                        stage == CodexStage.TRIMMED && isDark -> 0.20f
+                        stage == CodexStage.TRIMMED -> 0.42f
+                        isDark -> 0.14f
+                        else -> 0.30f
+                    }
+                    val sheenColor = if (tier == CodexTier.EX) accent else Color.White
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, sheenColor.copy(alpha = sheenAlpha), Color.Transparent),
+                            start = Offset(size.width * (shimmerPhase - 0.30f), 0f),
+                            end = Offset(size.width * (shimmerPhase + 0.30f), size.height),
+                        )
+                    )
+                }
+            }
+            .semantics {
+                val stateLabel = when {
+                    pending -> "有新进度待登记"
+                    else -> stage.label
+                }
+                contentDescription = "图鉴 ${entry.def.number} ${if (stage == CodexStage.LOCKED && entry.def.hidden) "隐藏条目" else entry.def.name}，$stateLabel"
+            }
+            .padding(10.dp),
+    ) {
+        // 顶部编号 + 稀有度码 / 待登记小圆点
+        Row(
+            Modifier.fillMaxWidth().align(Alignment.TopCenter),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = entry.def.number,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                color = when (stage) {
+                    CodexStage.LOCKED -> scheme.onSurfaceVariant.copy(alpha = 0.42f)
+                    CodexStage.SEEN -> scheme.onSurfaceVariant.copy(alpha = 0.65f)
+                    else -> accent.copy(alpha = 0.9f)
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (pending) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(CodexColors.noticeDot())
+                )
+            } else if (stage.rank >= CodexStage.COLLECTED.rank) {
+                Text(
+                    text = tier.code,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (stage == CodexStage.TRIMMED) trimGold else accent,
+                )
+            }
+        }
+
+        // 中央图形（空槽留白，初遇剪影，收录/镀层全彩）
+        Box(Modifier.align(Alignment.Center).padding(bottom = 12.dp)) {
+            when (stage) {
+                CodexStage.LOCKED -> {
+                    Text(
+                        text = if (pending) "○" else if (entry.def.hidden) "—" else "○",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = if (pending) CodexColors.noticeDot() else scheme.onSurfaceVariant.copy(alpha = 0.28f),
+                    )
+                }
+                else -> {
+                    CodexEmblem(entry.def.id, tier, stage, size = 48.dp)
+                }
+            }
+        }
+
+        // 底部标题 + 细微进度
+        Column(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = when {
+                    stage == CodexStage.LOCKED && entry.def.hidden -> "未现"
+                    stage == CodexStage.LOCKED -> entry.def.name
+                    else -> entry.def.name
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (stage.rank >= CodexStage.COLLECTED.rank) FontWeight.SemiBold else FontWeight.Normal,
+                color = when (stage) {
+                    CodexStage.LOCKED -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    CodexStage.SEEN -> scheme.onSurface.copy(alpha = 0.72f)
+                    else -> scheme.onSurface
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (stage == CodexStage.SEEN || stage == CodexStage.COLLECTED) {
+                Spacer(Modifier.height(3.dp))
+                LinearProgressIndicator(
+                    progress = { entry.progressFraction },
+                    modifier = Modifier.fillMaxWidth(0.72f).height(2.dp).clip(RoundedCornerShape(50)),
+                    color = if (stage == CodexStage.COLLECTED) accent else scheme.outline.copy(alpha = 0.55f),
+                    trackColor = scheme.outlineVariant.copy(alpha = 0.35f),
+                )
+            } else if (stage == CodexStage.TRIMMED) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "镀层",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = trimGold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 档案卡详情弹窗：手指拖拽实现 3D 视差倾斜与动态全息反光（类似 Pokémon TCG Pocket 沉浸卡）。
+ */
+@Composable
+private fun CodexDetailDialog(
+    entry: CodexEntryState,
+    justRevealedStage: CodexStage?,
+    onTogglePin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current.density
+    val isDark = isSystemInDarkTheme()
+
+    val stage = entry.displayStage
+    val tier = entry.def.tier
+    val accent = CodexColors.accent(tier)
+    val sec = CodexColors.secondaryAccent(tier)
+    val trimGold = CodexColors.trimGold()
+
+    // 手指拖拽 3D 倾斜角度（松手弹簧回正）
+    var tiltX by remember { mutableFloatStateOf(0f) }
+    var tiltY by remember { mutableFloatStateOf(0f) }
+    val animTiltX = remember { Animatable(0f) }
+    val animTiltY = remember { Animatable(0f) }
+    val revealScale = remember(entry.def.id) { Animatable(if (justRevealedStage != null) 0.88f else 1f) }
+    val flashAlpha = remember(entry.def.id) { Animatable(if (justRevealedStage != null) 0.65f else 0f) }
+
+    LaunchedEffect(entry.def.id, justRevealedStage) {
+        if (justRevealedStage != null) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            launch {
+                revealScale.animateTo(
+                    1f,
+                    spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                )
+            }
+            launch {
+                flashAlpha.animateTo(0f, tween(durationMillis = 650))
+            }
+        }
+    }
+
+    val rotX = animTiltX.value
+    val rotY = animTiltY.value
+    val cardShape = RoundedCornerShape(24.dp)
+
+    val cardBgBrush = when (stage) {
+        CodexStage.LOCKED -> Brush.verticalGradient(listOf(CodexColors.emptySlotBg(), CodexColors.emptySlotBg()))
+        CodexStage.SEEN -> Brush.verticalGradient(
+            listOf(
+                if (isDark) Color(0xFF1A201F) else Color(0xFFF1F4F3),
+                if (isDark) Color(0xFF121717) else Color(0xFFFFFFFF),
+            )
+        )
+        else -> Brush.linearGradient(
+            colors = if (isDark) listOf(CodexColors.cardBg(tier), Color(0xFF0E1214))
+            else listOf(CodexColors.cardBg(tier), Color.White),
+            start = Offset.Zero,
+            end = Offset(600f, 900f),
+        )
+    }
+
+    val borderBrush = when {
+        stage == CodexStage.TRIMMED && tier == CodexTier.EX ->
+            Brush.linearGradient(listOf(accent, sec, trimGold, accent))
+        stage == CodexStage.TRIMMED ->
+            Brush.linearGradient(listOf(trimGold, accent, trimGold))
+        stage == CodexStage.COLLECTED && tier != CodexTier.R ->
+            Brush.linearGradient(listOf(accent.copy(alpha = 0.8f), sec.copy(alpha = 0.35f)))
+        else -> Brush.linearGradient(listOf(scheme.outlineVariant, scheme.outlineVariant))
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = Color.Transparent,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = revealScale.value
+                            scaleY = revealScale.value
+                            rotationY = rotY * 14f
+                            rotationX = -rotX * 12f
+                            cameraDistance = 14f * density
+                        }
+                        .clip(cardShape)
+                        .background(cardBgBrush)
+                        .border(if (stage == CodexStage.TRIMMED) 1.8.dp else 1.dp, borderBrush, cardShape)
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = {
+                                    tiltX = 0f; tiltY = 0f
+                                    scope.launch { animTiltX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+                                    scope.launch { animTiltY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+                                },
+                                onDragCancel = {
+                                    tiltX = 0f; tiltY = 0f
+                                    scope.launch { animTiltX.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+                                    scope.launch { animTiltY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy)) }
+                                },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    tiltY = (tiltY + dragAmount.x / 220f).coerceIn(-1f, 1f)
+                                    tiltX = (tiltX + dragAmount.y / 220f).coerceIn(-1f, 1f)
+                                    scope.launch { animTiltX.snapTo(tiltX) }
+                                    scope.launch { animTiltY.snapTo(tiltY) }
+                                },
+                            )
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            // 手指跟随的全息虹彩反光层
+                            if (stage.rank >= CodexStage.COLLECTED.rank) {
+                                val shiftX = size.width * (0.5f + rotY * 0.55f)
+                                val shiftY = size.height * (0.5f + rotX * 0.45f)
+                                val sheenColors = if (tier == CodexTier.EX || stage == CodexStage.TRIMMED) {
+                                    listOf(
+                                        Color.Transparent,
+                                        accent.copy(alpha = 0.22f),
+                                        Color.White.copy(alpha = if (isDark) 0.22f else 0.40f),
+                                        sec.copy(alpha = 0.18f),
+                                        Color.Transparent,
+                                    )
+                                } else {
+                                    listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = if (isDark) 0.12f else 0.28f),
+                                        Color.Transparent,
+                                    )
+                                }
+                                drawRect(
+                                    brush = Brush.linearGradient(
+                                        colors = sheenColors,
+                                        start = Offset(shiftX - size.width * 0.6f, shiftY - size.height * 0.5f),
+                                        end = Offset(shiftX + size.width * 0.6f, shiftY + size.height * 0.5f),
+                                    )
+                                )
+                            }
+                            // 登记瞬间的柔和显影光
+                            if (flashAlpha.value > 0.01f) {
+                                drawRect(color = Color.White.copy(alpha = flashAlpha.value))
+                            }
+                        }
+                        .padding(22.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "NO.${entry.def.number}  |  ${entry.def.set.title}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                color = if (stage == CodexStage.TRIMMED) trimGold.copy(alpha = 0.18f)
+                                else accent.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(50),
+                            ) {
+                                Text(
+                                    text = "${tier.code} ${if (stage == CodexStage.TRIMMED) "镀层" else tier.label}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (stage == CodexStage.TRIMMED) trimGold else accent,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+
+                        if (justRevealedStage != null) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = when (justRevealedStage) {
+                                    CodexStage.SEEN -> "已初遇 · 新轮廓显影".replace(" · ", " ")
+                                    CodexStage.COLLECTED -> "已收录至档案"
+                                    CodexStage.TRIMMED -> "已升级镀层闪卡"
+                                    CodexStage.LOCKED -> ""
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (justRevealedStage == CodexStage.TRIMMED) trimGold else scheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        Spacer(Modifier.height(18.dp))
+
+                        // 视差浮层中央纹章
+                        Box(
+                            modifier = Modifier
+                                .size(132.dp)
+                                .graphicsLayer {
+                                    translationX = rotY * 14f
+                                    translationY = rotX * 12f
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (stage == CodexStage.LOCKED) {
+                                Canvas(Modifier.size(92.dp)) {
+                                    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                                    drawCircle(
+                                        color = scheme.outlineVariant,
+                                        radius = size.minDimension * 0.45f,
+                                        style = Stroke(width = 2.5f, pathEffect = dash),
+                                    )
+                                }
+                                Text(
+                                    if (entry.def.hidden) "—" else "?",
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.4f),
+                                )
+                            } else {
+                                CodexEmblem(entry.def.id, tier, stage, size = 112.dp)
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+
+                        Text(
+                            text = if (stage == CodexStage.LOCKED && entry.def.hidden) "未现孤品" else entry.def.name,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 2.sp,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stage.label + if (entry.bestMetric.isNotBlank() && stage != CodexStage.LOCKED) "  |  ${entry.bestMetric}" else "",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = if (stage == CodexStage.TRIMMED) trimGold else scheme.onSurfaceVariant,
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // 两段式（+镀层）档案短注
+                        Text(
+                            text = when (stage) {
+                                CodexStage.LOCKED -> if (entry.def.hidden) "线索未显。保持真实的学习与记录，它会在恰当的一刻出现。" else entry.def.clue
+                                CodexStage.SEEN -> entry.def.seenNote
+                                CodexStage.COLLECTED -> entry.def.fullNote
+                                CodexStage.TRIMMED -> entry.def.trimNote
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                            color = scheme.onSurface.copy(alpha = 0.86f),
+                            textAlign = TextAlign.Center,
+                            lineHeight = 21.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+
+                        // 三阶进度轴（初遇 -> 收录 -> 镀层）
+                        StageTrack(
+                            stage = stage,
+                            current = entry.current,
+                            def = entry.def,
+                            accent = if (stage == CodexStage.TRIMMED) trimGold else accent,
+                        )
+
+                        if (stage != CodexStage.LOCKED && entry.recordDateMs > 0L) {
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                text = "首次印记 ${Fmt.date(entry.recordDateMs)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            )
+                        }
+                        if (stage.rank >= CodexStage.COLLECTED.rank) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "在卡片上滑动可倾斜观察反光",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.45f),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (stage != CodexStage.LOCKED) {
+                        OutlinedButton(
+                            onClick = onTogglePin,
+                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                containerColor = scheme.surface,
+                                contentColor = scheme.onSurface,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (entry.record.pinned) "撤下展柜" else "置顶展柜", maxLines = 1)
+                        }
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (justRevealedStage != null) "收妥" else "关闭", maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StageTrack(
+    stage: CodexStage,
+    current: Int,
+    def: com.dsh.studyclock.data.CodexDef,
+    accent: Color,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        StageNode("初遇", "${def.seenTarget}${def.unit}", stage.rank >= 1, accent, scheme.outlineVariant)
+        Box(Modifier.width(24.dp).height(1.dp).background(if (stage.rank >= 2) accent else scheme.outlineVariant))
+        StageNode("收录", "${def.collectTarget}${def.unit}", stage.rank >= 2, accent, scheme.outlineVariant)
+        Box(Modifier.width(24.dp).height(1.dp).background(if (stage.rank >= 3) accent else scheme.outlineVariant))
+        StageNode("镀层", "${def.trimTarget}${def.unit}", stage.rank >= 3, accent, scheme.outlineVariant)
+    }
+    if (stage != CodexStage.TRIMMED) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "当前 $current / ${if (stage == CodexStage.LOCKED) def.seenTarget else if (stage == CodexStage.SEEN) def.collectTarget else def.trimTarget} ${def.unit}",
+            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+            color = scheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun StageNode(label: String, req: String, reached: Boolean, accent: Color, muted: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (reached) accent else muted.copy(alpha = 0.6f))
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = if (reached) accent else muted)
+        Text(req, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 9.sp), color = if (reached) accent.copy(alpha = 0.8f) else muted)
+    }
+}

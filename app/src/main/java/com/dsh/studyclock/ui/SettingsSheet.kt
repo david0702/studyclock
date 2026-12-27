@@ -36,7 +36,6 @@ fun SettingsSheet(
     checkInIntervalMin: Int,
     unconfirmedAlertMin: Int,
     checkInAlertVibrate: Boolean,
-    showSettlementPopup: Boolean,
     appVersion: String,
     updateState: UpdateState,
     syncConfigured: Boolean,
@@ -50,7 +49,6 @@ fun SettingsSheet(
     onCheckInIntervalChange: (Int) -> Unit,
     onUnconfirmedAlertChange: (Int) -> Unit,
     onCheckInVibrateChange: (Boolean) -> Unit,
-    onSettlementPopupChange: (Boolean) -> Unit,
     onToggleSync: (Boolean) -> Unit,
     onUploadNow: () -> Unit,
     onExport: () -> Unit,
@@ -149,13 +147,6 @@ fun SettingsSheet(
                 androidx.compose.material3.Switch(
                     checked = checkInAlertVibrate,
                     onCheckedChange = onCheckInVibrateChange,
-                )
-            }
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text("暂停时弹出奖励结算卡片", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                androidx.compose.material3.Switch(
-                    checked = showSettlementPopup,
-                    onCheckedChange = onSettlementPopupChange,
                 )
             }
 

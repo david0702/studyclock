@@ -5,8 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.dsh.studyclock.data.AppSettings
+import com.dsh.studyclock.data.CodexRepo
 import com.dsh.studyclock.data.HabitRepo
-import com.dsh.studyclock.data.RewardRepo
 import com.dsh.studyclock.data.SegmentRepo
 import com.dsh.studyclock.data.StudyDb
 import com.dsh.studyclock.ui.StudyClockTheme
@@ -19,10 +19,9 @@ class MainActivity : ComponentActivity() {
         val db = StudyDb(applicationContext)
         val repo = SegmentRepo(db)
         val habits = HabitRepo(db)
-        val rewards = RewardRepo(db)
+        val codex = CodexRepo(db)
         val settings = AppSettings(applicationContext)
 
-        // 调试入口（仅 debug 构建生效）
         val debug = BuildConfig.DEBUG
         val startTab = if (debug) intent.getIntExtra("tab", -1) else -1
         val openSettings = debug && intent.getBooleanExtra("show_settings", false)
@@ -35,7 +34,7 @@ class MainActivity : ComponentActivity() {
                 StudyRoot(
                     repo = repo,
                     habits = habits,
-                    rewards = rewards,
+                    codex = codex,
                     settings = settings,
                     initialTab = startTab,
                     openSettingsOnStart = openSettings,

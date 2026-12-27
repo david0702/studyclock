@@ -119,9 +119,9 @@ fun SegmentEditSheet(
             } else if (segment.pendingReview) {
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "这段正等待核对，保存时间后将自动确认并发放奖励",
+                    text = "这段正等待核对，保存时间后将自动确认并计入图鉴",
                     style = MaterialTheme.typography.labelSmall,
-                    color = RewardColors.gold(),
+                    color = CodexColors.trimGold(),
                 )
             }
 
@@ -129,7 +129,7 @@ fun SegmentEditSheet(
 
             // ---- 起止时间调整 ----
             Surface(
-                color = RewardColors.cardSurface(),
+                color = CodexColors.cardSurface(),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -198,7 +198,7 @@ fun SegmentEditSheet(
                         Text(
                             "提醒：这段时间与其他记录存在重叠（仍可保存）",
                             style = MaterialTheme.typography.labelSmall,
-                            color = RewardColors.gold(),
+                            color = CodexColors.trimGold(),
                         )
                     }
                 }
@@ -319,7 +319,7 @@ fun SegmentEditSheet(
         AlertDialog(
             onDismissRequest = { confirmingDelete = false },
             title = { Text("删除这一段？") },
-            text = { Text("删除后无法恢复，对应的奖励加成也会同步撤销。如果只是时间记多了，直接改时间保存就行。") },
+            text = { Text("删除后无法恢复，相关图鉴进度也会同步回退。如果只是时间记多了，直接改时间保存就行。") },
             confirmButton = {
                 TextButton(
                     onClick = {

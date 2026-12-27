@@ -7,7 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import com.dsh.studyclock.data.Rarity
+import com.dsh.studyclock.data.CodexTier
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF0E7C66),
@@ -22,14 +22,14 @@ private val LightColors = lightColorScheme(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFFFE6B0),
     onTertiaryContainer = Color(0xFF2E1B00),
-    background = Color(0xFFF6F9F7),
-    onBackground = Color(0xFF191C1B),
-    surface = Color(0xFFF6F9F7),
-    onSurface = Color(0xFF191C1B),
-    surfaceVariant = Color(0xFFDAE5DF),
-    onSurfaceVariant = Color(0xFF3F4945),
+    background = Color(0xFFF6F8F7),
+    onBackground = Color(0xFF171B1A),
+    surface = Color(0xFFF6F8F7),
+    onSurface = Color(0xFF171B1A),
+    surfaceVariant = Color(0xFFDFE6E3),
+    onSurfaceVariant = Color(0xFF434E4A),
     outline = Color(0xFF6F7975),
-    outlineVariant = Color(0xFFC2CCC7),
+    outlineVariant = Color(0xFFC7D0CC),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
@@ -45,56 +45,76 @@ private val DarkColors = darkColorScheme(
     onSecondary = Color(0xFF1D352F),
     secondaryContainer = Color(0xFF324B44),
     onSecondaryContainer = Color(0xFFCCE8DF),
-    tertiary = Color(0xFFF5C451),
-    onTertiary = Color(0xFF3D2700),
-    tertiaryContainer = Color(0xFF5B3D00),
-    onTertiaryContainer = Color(0xFFFFE6B0),
-    background = Color(0xFF0E1412),
-    onBackground = Color(0xFFDFE4E0),
-    surface = Color(0xFF0E1412),
-    onSurface = Color(0xFFDFE4E0),
-    surfaceVariant = Color(0xFF2D3834),
-    onSurfaceVariant = Color(0xFFBCC7C2),
-    outline = Color(0xFF89938E),
-    outlineVariant = Color(0xFF3B4742),
+    tertiary = Color(0xFFE7C26B),
+    onTertiary = Color(0xFF3A2900),
+    tertiaryContainer = Color(0xFF4E380B),
+    onTertiaryContainer = Color(0xFFFFE7B0),
+    background = Color(0xFF0C1010),
+    onBackground = Color(0xFFE2E6E5),
+    surface = Color(0xFF0C1010),
+    onSurface = Color(0xFFE2E6E5),
+    surfaceVariant = Color(0xFF232A29),
+    onSurfaceVariant = Color(0xFFB3BEB9),
+    outline = Color(0xFF7B8581),
+    outlineVariant = Color(0xFF2F3836),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
 )
 
-/** 亮暗双模式适配的稀有度与激励色板。 */
-object RewardColors {
+/** 图鉴四档视觉层级色板（亮暗双模式高对比校准）。 */
+object CodexColors {
     @Composable
-    fun gold(): Color = if (isSystemInDarkTheme()) Color(0xFFF5C451) else Color(0xFFB87900)
-
-    @Composable
-    fun goldContainer(): Color = if (isSystemInDarkTheme()) Color(0xFF3E2D0A) else Color(0xFFFFF1CE)
-
-    @Composable
-    fun flame(): Color = if (isSystemInDarkTheme()) Color(0xFFFF8F5A) else Color(0xFFD9531E)
-
-    @Composable
-    fun flameContainer(): Color = if (isSystemInDarkTheme()) Color(0xFF3F1E10) else Color(0xFFFFE8DC)
-
-    @Composable
-    fun rarityAccent(rarity: Rarity): Color = when (rarity) {
-        Rarity.N -> if (isSystemInDarkTheme()) Color(0xFFAABBC4) else Color(0xFF546E7A)
-        Rarity.R -> if (isSystemInDarkTheme()) Color(0xFF6FB1FF) else Color(0xFF1D68B8)
-        Rarity.SR -> if (isSystemInDarkTheme()) Color(0xFFC49BFF) else Color(0xFF6D28D9)
-        Rarity.SSR -> if (isSystemInDarkTheme()) Color(0xFFFBBF24) else Color(0xFFB45309)
+    fun accent(tier: CodexTier): Color {
+        val dark = isSystemInDarkTheme()
+        return when (tier) {
+            CodexTier.R -> if (dark) Color(0xFF8FB4AF) else Color(0xFF3E6B64)
+            CodexTier.SR -> if (dark) Color(0xFF8DB5FF) else Color(0xFF2E5DB0)
+            CodexTier.SSR -> if (dark) Color(0xFFEAC773) else Color(0xFF9D6E10)
+            CodexTier.EX -> if (dark) Color(0xFFD6B4FF) else Color(0xFF6B3FB5)
+        }
     }
 
     @Composable
-    fun raritySurface(rarity: Rarity): Color = when (rarity) {
-        Rarity.N -> if (isSystemInDarkTheme()) Color(0xFF212B2F) else Color(0xFFEDF1F3)
-        Rarity.R -> if (isSystemInDarkTheme()) Color(0xFF13263B) else Color(0xFFE8F2FC)
-        Rarity.SR -> if (isSystemInDarkTheme()) Color(0xFF261A3D) else Color(0xFFF3ECFF)
-        Rarity.SSR -> if (isSystemInDarkTheme()) Color(0xFF3B2A0A) else Color(0xFFFFF4D6)
+    fun secondaryAccent(tier: CodexTier): Color {
+        val dark = isSystemInDarkTheme()
+        return when (tier) {
+            CodexTier.R -> if (dark) Color(0xFF5D7A76) else Color(0xFF74968F)
+            CodexTier.SR -> if (dark) Color(0xFF5778C7) else Color(0xFF6B8FD1)
+            CodexTier.SSR -> if (dark) Color(0xFFB88A2E) else Color(0xFFC99B38)
+            CodexTier.EX -> if (dark) Color(0xFF7CE8E0) else Color(0xFF2A9D99)
+        }
     }
 
     @Composable
-    fun cardSurface(): Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
+    fun cardBg(tier: CodexTier): Color {
+        val dark = isSystemInDarkTheme()
+        return when (tier) {
+            CodexTier.R -> if (dark) Color(0xFF151C1B) else Color(0xFFECF1EF)
+            CodexTier.SR -> if (dark) Color(0xFF141B2B) else Color(0xFFEBF0FA)
+            CodexTier.SSR -> if (dark) Color(0xFF211B10) else Color(0xFFFBF3E1)
+            CodexTier.EX -> if (dark) Color(0xFF1A1527) else Color(0xFFF2ECFA)
+        }
+    }
+
+    @Composable
+    fun trimGold(): Color = if (isSystemInDarkTheme()) Color(0xFFF0D284) else Color(0xFFB8841B)
+
+    @Composable
+    fun trimBg(): Color = if (isSystemInDarkTheme()) Color(0xFF2A2212) else Color(0xFFFDF4DE)
+
+    @Composable
+    fun emptySlotBg(): Color = if (isSystemInDarkTheme()) Color(0xFF131818) else Color(0xFFEDF1EF)
+
+    @Composable
+    fun seenSilhouette(): Color = if (isSystemInDarkTheme()) Color(0xFF5A6563) else Color(0xFF8C9794)
+
+    @Composable
+    fun noticeDot(): Color = if (isSystemInDarkTheme()) Color(0xFFEEC96D) else Color(0xFFC68A12)
+
+    @Composable
+    fun cardSurface(): Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
 }
 
 @Composable

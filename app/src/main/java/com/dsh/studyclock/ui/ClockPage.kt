@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -41,8 +40,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,17 +48,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dsh.studyclock.data.Segment
 
+/** 计时页：彻底回归纯净极简，无等级/金币/卡片干扰。 */
 @Composable
 fun ClockPage(
     state: AppState,
     onOpenSettings: () -> Unit,
-    onOpenRewards: () -> Unit,
     onEditSegment: (Long) -> Unit,
 ) {
     val running = state.running
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val snap = state.rewardSnapshot
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Row(
@@ -74,59 +70,12 @@ fun ClockPage(
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            if (snap != null) {
-                Surface(
-                    onClick = onOpenRewards,
-                    shape = RoundedCornerShape(50),
-                    color = RewardColors.cardSurface(),
-                    modifier = Modifier.semantics {
-                        contentDescription = "Lv.${snap.level.level}，学习币 ${snap.coinBalance}，点击打开奖励页"
-                    },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        snap.equippedDef?.let { def ->
-                            CollectibleArt(def.id, def.rarity, size = 18.dp)
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            "Lv.${snap.level.level}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.primary,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        CoinGlyph(size = 14.dp)
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            "${snap.coinBalance}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            maxLines = 1,
-                        )
-                        if (snap.unclaimedCount > 0) {
-                            Spacer(Modifier.width(5.dp))
-                            Box(
-                                Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(scheme.error)
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(2.dp))
-            }
             IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Filled.Settings, contentDescription = "设置", tint = scheme.onSurfaceVariant)
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
 
         Text(
             text = Fmt.hms(state.currentSessionMs),
@@ -136,7 +85,7 @@ fun ClockPage(
             style = MaterialTheme.typography.displayLarge.copy(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                fontSize = 54.sp,
+                fontSize = 56.sp,
                 letterSpacing = 0.sp,
             ),
             color = if (running != null) scheme.primary else scheme.onSurface.copy(alpha = 0.35f),
@@ -171,23 +120,23 @@ fun ClockPage(
                 )
             }
             if (state.unconfirmedMs >= 15 * 60_000L && !state.isUnconfirmedOverdue) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     TextButton(onClick = {
                         state.confirmStudying()
-                        Toast.makeText(context, "已确认还在学（本段结算 +3 币小费）", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "已确认还在学，延后提醒", Toast.LENGTH_SHORT).show()
                     }) {
-                        Text("我还在学（延后提醒）", style = MaterialTheme.typography.labelLarge)
+                        Text("我还在学", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(22.dp))
 
         TodaySummary(state)
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
 
         if (state.isUnconfirmedOverdue) {
             UnconfirmedWarning(
@@ -207,39 +156,13 @@ fun ClockPage(
             Spacer(Modifier.height(12.dp))
         }
 
-        if (snap?.doubleArmed == true) {
-            Surface(
-                color = RewardColors.goldContainer(),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BoltGlyph(size = 16.dp, tint = RewardColors.gold())
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "双倍结算卡已就绪：本段满 10 分钟翻倍",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = RewardColors.gold(),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-
         Button(
             onClick = {
                 if (running != null) {
-                    when (state.pause()) {
-                        PauseOutcome.DISCARDED -> Toast.makeText(
+                    if (state.pause() == PauseOutcome.DISCARDED) {
+                        Toast.makeText(
                             context, "太短了，这一段没记（不足 1 秒）", Toast.LENGTH_SHORT
                         ).show()
-                        PauseOutcome.SHORT_SAVED -> Toast.makeText(
-                            context, "已记一段（不足 1 分钟，不计奖励）", Toast.LENGTH_SHORT
-                        ).show()
-                        else -> Unit
                     }
                 } else {
                     state.start()
@@ -264,7 +187,7 @@ fun ClockPage(
             )
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(22.dp))
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -306,9 +229,8 @@ fun ClockPage(
 @Composable
 private fun TodaySummary(state: AppState) {
     val scheme = MaterialTheme.colorScheme
-    val streak = state.rewardSnapshot?.streak
     Surface(
-        color = RewardColors.cardSurface(),
+        color = CodexColors.cardSurface(),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -329,28 +251,6 @@ private fun TodaySummary(state: AppState) {
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
                 )
-            }
-            if (streak != null && streak.current > 0) {
-                Surface(
-                    color = if (streak.todayLit) RewardColors.flameContainer() else scheme.surfaceVariant,
-                    shape = RoundedCornerShape(50),
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FlameGlyph(size = 14.dp, lit = streak.todayLit)
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            "${streak.current} 天",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (streak.todayLit) RewardColors.flame() else scheme.onSurfaceVariant,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
@@ -405,20 +305,25 @@ private fun UnconfirmedWarning(
 private fun PendingReviewBanner(count: Int, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        color = RewardColors.goldContainer(),
+        color = CodexColors.trimBg(),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ShieldGlyph(size = 18.dp, tint = RewardColors.gold())
-            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(7.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(CodexColors.noticeDot())
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
-                "有 $count 段记录待核对时长，点此确认后发放奖励",
+                "有 $count 段记录待核对时长，点此确认后再计入图鉴",
                 style = MaterialTheme.typography.bodySmall,
-                color = RewardColors.gold(),
+                color = CodexColors.trimGold(),
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
@@ -438,9 +343,9 @@ private fun EmptyToday() {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "点「开始计时」，每次暂停自动记一段并结算学习币",
+                "点「开始计时」，每次暂停会自动记一段",
                 style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
             )
         }
     }
@@ -478,7 +383,7 @@ private fun SegmentRow(
                 .width(4.dp)
                 .height(38.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (seg.pendingReview) RewardColors.gold() else color)
+                .background(if (seg.pendingReview) CodexColors.trimGold() else color)
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -523,13 +428,13 @@ private fun SegmentRow(
                 } else if (seg.pendingReview) {
                     Spacer(Modifier.width(8.dp))
                     Surface(
-                        color = RewardColors.goldContainer(),
+                        color = CodexColors.trimBg(),
                         shape = RoundedCornerShape(50),
                     ) {
                         Text(
                             text = "待核对",
                             style = MaterialTheme.typography.labelSmall,
-                            color = RewardColors.gold(),
+                            color = CodexColors.trimGold(),
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                         )
@@ -539,13 +444,13 @@ private fun SegmentRow(
             Spacer(Modifier.height(3.dp))
             Text(
                 text = when {
-                    seg.pendingReview -> "点击核对起止时间，确认后发放 XP 与学习币"
+                    seg.pendingReview -> "点击核对起止时间"
                     seg.note.isBlank() -> "点一下写备注或调整时间"
                     else -> seg.note
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (seg.pendingReview) RewardColors.gold()
-                else if (seg.note.isBlank()) scheme.onSurfaceVariant.copy(alpha = 0.6f)
+                color = if (seg.pendingReview) CodexColors.trimGold()
+                else if (seg.note.isBlank()) scheme.onSurfaceVariant.copy(alpha = 0.58f)
                 else scheme.onSurface.copy(alpha = 0.85f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

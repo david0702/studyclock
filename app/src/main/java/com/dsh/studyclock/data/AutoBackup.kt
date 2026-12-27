@@ -13,12 +13,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 「自动保存到文件夹」：用户通过系统文件选择器指定一个目录（最好是 Syncthing 正在同步的目录），
- * 之后每次记录有变化，就把下面两个文件覆盖写进去：
- *   - studyclock-latest.csv   给人看的表格（Excel 直接开）
- *   - studyclock-backup.json  给程序用的完整备份（含分段确认字段 + 奖励图鉴摘要）
- *
- * 用 SAF（Storage Access Framework）拿持久化写权限，不需要任何存储权限。
+ * 「自动保存到文件夹」：通过 SAF 覆盖写入 CSV 与完整 JSON 备份。
  */
 object AutoBackup {
 
@@ -36,7 +31,6 @@ object AutoBackup {
         return runCatching { Uri.parse(raw) }.getOrNull()
     }
 
-    /** 记住目录并长期保留读写权限。 */
     fun setFolder(context: Context, tree: Uri) {
         runCatching {
             context.contentResolver.takePersistableUriPermission(
@@ -61,7 +55,6 @@ object AutoBackup {
 
     fun lastSavedAt(context: Context): Long = prefs(context).getLong(KEY_LAST, 0L)
 
-    /** 目录显示名，用于设置页展示。 */
     fun folderName(context: Context): String? {
         val tree = folderUri(context) ?: return null
         return runCatching {
@@ -75,16 +68,11 @@ object AutoBackup {
         }.getOrNull() ?: "已选择的文件夹"
     }
 
-    /**
-     * 立刻把当前记录写进所选目录（覆盖同名文件）。
-     * 需要调用方在后台线程执行。
-     * @return true 写入成功
-     */
-    fun saveNow(context: Context, repo: SegmentRepo, dayMath: DayMath, rewards: RewardRepo? = null): Boolean {
+    fun saveNow(context: Context, repo: SegmentRepo, dayMath: DayMath, codex: CodexRepo? = null): Boolean {
         val tree = folderUri(context) ?: return false
         return runCatching {
             val csv = CsvExporter.csvText(repo, dayMath).toByteArray(Charsets.UTF_8)
-            val json = jsonText(repo, dayMath, rewards).toByteArray(Charsets.UTF_8)
+            val json = jsonText(repo, dayMath, codex).toByteArray(Charsets.UTF_8)
             writeFile(context, tree, CSV_NAME, "text/csv", csv)
             writeFile(context, tree, JSON_NAME, "application/json", json)
             prefs(context).edit().putLong(KEY_LAST, System.currentTimeMillis()).apply()
@@ -105,7 +93,6 @@ object AutoBackup {
             resolver.openOutputStream(existing, "wt")?.use { it.write(bytes) }
                 ?: throw IllegalStateException("openOutputStream null for $name")
         } else {
-            // 注意：createDocument 需要父目录的 document URI，不能直接传 tree URI
             val treeDocId = DocumentsContract.getTreeDocumentId(tree)
             val parentUri = DocumentsContract.buildDocumentUriUsingTree(tree, treeDocId)
             val created = DocumentsContract.createDocument(
@@ -119,7 +106,6 @@ object AutoBackup {
         }
     }
 
-    /** 在目录里按文件名找子文档。 */
     private fun findChild(context: Context, tree: Uri, name: String): Uri? {
         val resolver: ContentResolver = context.contentResolver
         val treeDocId = DocumentsContract.getTreeDocumentId(tree)
@@ -141,10 +127,9 @@ object AutoBackup {
         return null
     }
 
-    /** 完整备份 JSON（云端上传 ServerSync 也复用它）。 */
-    fun jsonText(repo: SegmentRepo, dayMath: DayMath, rewards: RewardRepo? = null): String {
+    fun jsonText(repo: SegmentRepo, dayMath: DayMath, codex: CodexRepo? = null): String {
         val root = JSONObject()
-        root.put("schema", 2)
+        root.put("schema", 3)
         root.put("app", "studyclock")
         root.put("exportedAt", System.currentTimeMillis())
         root.put("exportedAtText", SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date()))
@@ -161,12 +146,26 @@ object AutoBackup {
                     put("lastConfirmed", seg.lastConfirmedMs)
                     put("confirmCount", seg.confirmCount)
                     put("pendingReview", seg.pendingReview)
+                    put("wasTrimmed", seg.wasTrimmed)
                 }
             )
         }
         root.put("segments", arr)
-        if (rewards != null) {
-            root.put("rewards", rewards.exportSummary())
+        if (codex != null) {
+            val codexArr = JSONArray()
+            codex.allRecords().forEach { (id, rec) ->
+                codexArr.put(
+                    JSONObject().apply {
+                        put("id", id)
+                        put("ackStage", rec.ackStage)
+                        put("firstSeenAt", rec.firstSeenAt)
+                        put("firstCollectedAt", rec.firstCollectedAt)
+                        put("firstTrimmedAt", rec.firstTrimmedAt)
+                        put("pinned", rec.pinned)
+                    }
+                )
+            }
+            root.put("codex", codexArr)
         }
         return root.toString(2)
     }

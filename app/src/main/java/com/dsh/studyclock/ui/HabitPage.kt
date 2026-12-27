@@ -109,7 +109,7 @@ fun HabitPage(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (doneCount == habits.size) "今天的清单都完成了（全清奖励已入账）" else "还差 ${habits.size - doneCount} 项",
+                if (doneCount == habits.size) "今天的清单都完成了" else "还差 ${habits.size - doneCount} 项",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
             )
@@ -146,10 +146,9 @@ fun HabitPage(
                         streak = repo.streak(days, today),
                         last7 = repo.lastNDays(days, today, 7),
                         onToggle = {
-                            val checkedNow = repo.toggle(habit.id, dayKey, System.currentTimeMillis())
+                            repo.toggle(habit.id, dayKey, System.currentTimeMillis())
                             tick++
-                            val nowDoneCount = repo.checkedOn(dayKey).let { set -> habits.count { set.contains(it.id) } }
-                            onDataChanged(checkedNow && habits.isNotEmpty() && nowDoneCount == habits.size)
+                            onDataChanged(false)
                         },
                         onRename = { renaming = habit },
                         onDelete = { deleting = habit },
