@@ -1,6 +1,6 @@
 {
   "bundleId": "codex",
-  "bundleVersion": 3,
+  "bundleVersion": 4,
   "minAppVersion": "1.14.0",
-  "notes": "修复暗色卡片标题对比度、亮色镀层边框兼容性与 EX 星尘配色"
+  "notes": "四档稀有度专属几何框体与深色珠宝搪瓷内盘，渐暗无缝 3D 挤出侧壁、匹配轮廓玻璃穹顶与 EX 光棱色散"
 }

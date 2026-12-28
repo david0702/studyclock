@@ -1,15 +1,20 @@
-import { buildEmblemLayers, svgDoc } from './emblems.js';
+import { buildMetalDefs, buildTierFrame, buildGlyphLayers, svgDoc } from './emblems.js';
 
-const BUNDLE_VERSION = 3;
+const BUNDLE_VERSION = 4;
 const bridge = window.StudyClockBridge || null;
 
-// 全局错误上报：触发 Kotlin 启动看门狗自动回滚
 window.addEventListener('error', (ev) => {
   bridge?.reportError(String(ev.message || 'unknown error'));
 });
 window.addEventListener('unhandledrejection', (ev) => {
   bridge?.reportError(String(ev.reason || 'unhandled rejection'));
 });
+
+let uidSeq = 0;
+function nextUid(prefix) {
+  uidSeq += 1;
+  return `${prefix}${uidSeq}`;
+}
 
 const state = {
   data: null,
@@ -48,24 +53,6 @@ const dom = {
   liveStatus: document.getElementById('live-status'),
 };
 
-function tierColors(tier, isSil, dark) {
-  const gold = dark ? '#f0d284' : '#b8841b';
-  if (isSil) {
-    const sil = dark ? '#616d6b' : '#838f8c';
-    return { main: sil, sub: sil, gold, isEx: false, isOverride: false };
-  }
-  switch (tier) {
-    case 'SR':
-      return { main: dark ? '#8db5ff' : '#2e5db0', sub: dark ? '#5778c7' : '#6b8fd1', gold, isEx: false, isOverride: false };
-    case 'SSR':
-      return { main: dark ? '#eac773' : '#9d6e10', sub: dark ? '#b88a2e' : '#c99b38', gold, isEx: false, isOverride: false };
-    case 'EX':
-      return { main: dark ? '#d6b4ff' : '#6b3fb5', sub: dark ? '#7ce8e0' : '#2a9d99', gold, isEx: true, isOverride: false };
-    default:
-      return { main: dark ? '#8fb4af' : '#3e6b64', sub: dark ? '#5d7a76' : '#74968f', gold, isEx: false, isOverride: false };
-  }
-}
-
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -80,117 +67,219 @@ function setSvgFromTrusted(container, svgString) {
   }
 }
 
+function lerpHex(hexA, hexB, t) {
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+  const g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+  const bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * t);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+function wallRamp(tier, isTrim, dark) {
+  if (tier === 'EX') return ['#220e47', '#5a3a9c'];
+  if (tier === 'SSR') return ['#3c2202', '#9e6b12'];
+  if (tier === 'SR') return isTrim ? ['#42240c', '#9e6632'] : ['#0f224a', '#3560b0'];
+  return isTrim ? ['#472f06', '#9b6f1c'] : (dark ? ['#182321', '#3b4e4b'] : ['#3c4e4a', '#6e8480']);
+}
+
+function glyphWallRamp(tier, isTrim, dark) {
+  if (tier === 'EX') return ['#26144d', '#5878a8'];
+  if (tier === 'SSR') return ['#422603', '#a66e10'];
+  if (tier === 'SR') return ['#122758', '#416dc0'];
+  return isTrim ? (dark ? ['#1e2a28', '#4c6662'] : ['#233b37', '#4e6e68']) : (dark ? ['#182220', '#3d524e'] : ['#203532', '#44635d']);
+}
+
+/** 网格里的 2.5D 金属搪瓷微浮雕徽章（不同稀有度外框与材质一眼区分）。 */
 function make25DEmblem(entry, dark) {
   const wrap = el('div', 'emblem-25d');
   const isSil = entry.displayStage === 1;
   const isTrim = entry.displayStage === 3;
-  const cols = tierColors(entry.tier, isSil, dark);
-  const layers = buildEmblemLayers(entry.id, isSil, isTrim, cols);
+  const uid = nextUid('g');
 
   if (!isSil) {
     const sh = el('div', 'e25-shadow');
-    const shCols = { main: '#000000', sub: '#000000', gold: '#000000', isEx: false, isOverride: true };
-    const shLayers = buildEmblemLayers(entry.id, false, false, shCols);
-    setSvgFromTrusted(sh, svgDoc(shLayers.main));
+    const shF = buildTierFrame(entry.tier, isTrim, false, `${uid}s`, '#000000', true);
+    const shG = buildGlyphLayers(entry.id, false, `${uid}s`, '#000000');
+    setSvgFromTrusted(sh, svgDoc(shF.frame + shG.back + shG.main));
     wrap.appendChild(sh);
+
+    const [wDark] = wallRamp(entry.tier, isTrim, dark);
+    const wl = el('div', 'e25-wall');
+    const wF = buildTierFrame(entry.tier, isTrim, false, `${uid}w`, wDark, true);
+    setSvgFromTrusted(wl, svgDoc(wF.frame));
+    wrap.appendChild(wl);
   }
-  const svgContainer = document.createElement('div');
-  setSvgFromTrusted(svgContainer, svgDoc(layers.back + layers.main + (isSil ? '' : layers.front)));
-  wrap.appendChild(svgContainer.firstChild);
+
+  const defs = buildMetalDefs(uid, entry.tier, dark, isSil, isTrim);
+  const f = buildTierFrame(entry.tier, isTrim, isSil, uid);
+  const g = buildGlyphLayers(entry.id, isSil, uid);
+  const combined = f.enamel + f.frame + f.ornament + g.back + g.main + (isSil ? '' : g.front);
+  const div = document.createElement('div');
+  setSvgFromTrusted(div, svgDoc(combined, defs));
+  wrap.appendChild(div.firstChild);
   return wrap;
 }
 
+/** 详情展牌里的真多层无缝 3D 浮雕纹章（12 层渐暗挤出侧壁 + 玻璃穹顶 + EX 棱镜色散）。 */
 function make3DEmblem(entry, dark) {
   const stage = dom.emblemStage;
   stage.textContent = '';
 
   if (entry.displayStage === 0) {
-    const ring = el('div', 'locked-ring', entry.hidden ? '—' : '?');
-    stage.appendChild(ring);
+    stage.appendChild(el('div', 'locked-ring', entry.hidden ? '—' : '?'));
     return;
   }
 
   const isSil = entry.displayStage === 1;
   const isTrim = entry.displayStage === 3;
-  const cols = tierColors(entry.tier, isSil, dark);
-  const layers = buildEmblemLayers(entry.id, isSil, isTrim, cols);
-  const edgeCol = isTrim ? (dark ? '#7a5d22' : '#795c24') : (dark ? '#233130' : '#4a5a56');
-  const coreEdgeCol = dark ? '#1f282a' : '#43514e';
+  const tier = entry.tier;
+  const uid = nextUid('d');
+  const defs = buildMetalDefs(uid, tier, dark, isSil, isTrim);
+  const f = buildTierFrame(tier, isTrim, isSil, uid);
+  const g = buildGlyphLayers(entry.id, isSil, uid);
+  const cCol = isSil ? (dark ? '#5a6663' : '#85918e') : (tier === 'EX' ? '#8b5cf6' : tier === 'SSR' ? '#e8b33c' : tier === 'SR' ? '#4a88f0' : '#6f9690');
+  const [fw0, fw1] = wallRamp(tier, isTrim, dark);
+  const [gw0, gw1] = glyphWallRamp(tier, isTrim, dark);
 
-  // Plane 0: recessed chamber dial
+  // 单一共享 defs SVG，彻底避免同页重复 gradient id
+  const defsWrap = document.createElement('div');
+  defsWrap.className = 'emb-defs-holder';
+  setSvgFromTrusted(defsWrap, `<svg width="0" height="0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${defs}</svg>`);
+  stage.appendChild(defsWrap.firstChild);
+
+  // 1) 深凹精密表盘内腔（translateZ(-10px)）
   const chamber = el('div', 'emb-layer emb-chamber');
-  const tickColor = isTrim ? cols.gold : cols.sec;
   let ticks = '';
   if (!isSil) {
     for (let k = 0; k < 24; k++) {
       const a = (k * Math.PI) / 12;
-      const r1 = k % 6 === 0 ? 35 : 39;
-      const x1 = (50 + Math.cos(a) * r1).toFixed(1);
-      const y1 = (50 + Math.sin(a) * r1).toFixed(1);
-      const x2 = (50 + Math.cos(a) * 42).toFixed(1);
-      const y2 = (50 + Math.sin(a) * 42).toFixed(1);
-      ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${tickColor}" stroke-opacity="${k % 6 === 0 ? 0.34 : 0.16}" stroke-width="${k % 6 === 0 ? 1.6 : 1}"/>`;
+      const r1 = k % 6 === 0 ? 37 : 41;
+      ticks += `<line x1="${(50 + Math.cos(a) * r1).toFixed(1)}" y1="${(50 + Math.sin(a) * r1).toFixed(1)}" x2="${(50 + Math.cos(a) * 44).toFixed(1)}" y2="${(50 + Math.sin(a) * 44).toFixed(1)}" stroke="${cCol}" stroke-opacity="${k % 6 === 0 ? 0.36 : 0.16}" stroke-width="${k % 6 === 0 ? 1.5 : 1}"/>`;
     }
   }
-  const chSvg = svgDoc(
-    `<defs><radialGradient id="cg"><stop offset="0%" stop-color="${tickColor}" stop-opacity="${isSil ? 0.08 : 0.20}"/><stop offset="100%" stop-color="${tickColor}" stop-opacity="0"/></radialGradient></defs>`
-    + `<circle cx="50" cy="50" r="46" fill="url(#cg)"/>`
-    + `<circle cx="50" cy="50" r="43" fill="none" stroke="${tickColor}" stroke-opacity="0.22" stroke-width="1"/>`
-    + ticks
-  );
-  setSvgFromTrusted(chamber, chSvg);
+  const chDefs = `<defs><radialGradient id="ch_${uid}"><stop offset="0%" stop-color="${cCol}" stop-opacity="${isSil ? 0.08 : 0.24}"/><stop offset="100%" stop-color="${cCol}" stop-opacity="0"/></radialGradient></defs>`;
+  setSvgFromTrusted(chamber, svgDoc(`<circle cx="50" cy="50" r="48" fill="url(#ch_${uid})"/>${ticks}`, chDefs));
   stage.appendChild(chamber);
 
-  // Plane 1: cast shadow
-  const shCols = { main: '#000', sub: '#000', gold: '#000', isEx: false, isOverride: true };
-  const shL = buildEmblemLayers(entry.id, isSil, isTrim, shCols);
+  // 2) SR / SSR / EX 专属缓缓旋转的放射日冕 / 星轨底纹
+  if (!isSil && tier !== 'R') {
+    const burst = el('div', 'emb-layer emb-sunburst');
+    const rayCount = tier === 'EX' ? 12 : tier === 'SSR' ? 16 : 12;
+    let rays = '';
+    for (let i = 0; i < rayCount; i++) {
+      const a = (i * 2 * Math.PI) / rayCount;
+      const x2 = (50 + Math.cos(a) * 49).toFixed(1);
+      const y2 = (50 + Math.sin(a) * 49).toFixed(1);
+      rays += `<line x1="50" y1="50" x2="${x2}" y2="${y2}" stroke="${cCol}" stroke-opacity="${tier === 'SSR' ? 0.30 : 0.22}" stroke-width="${tier === 'SSR' ? 2.6 : 1.2}"/>`;
+    }
+    setSvgFromTrusted(burst, svgDoc(rays));
+    stage.appendChild(burst);
+  }
+
+  // 3) 接地柔化投影（随倾角反向漂移）
+  const shF = buildTierFrame(tier, isTrim, isSil, `${uid}sh`, '#000000', true);
+  const shG = buildGlyphLayers(entry.id, isSil, `${uid}sh`, '#000000');
   const shDiv = el('div', 'emb-layer emb-shadow');
-  setSvgFromTrusted(shDiv, svgDoc(shL.back + shL.main));
+  setSvgFromTrusted(shDiv, svgDoc(shF.frame + shF.ornament + shG.back + shG.main));
   stage.appendChild(shDiv);
 
-  // Plane 2: extruded outer rim walls
-  const wallCols = { main: edgeCol, sub: edgeCol, gold: edgeCol, isEx: false, isOverride: true };
-  const wallL = buildEmblemLayers(entry.id, isSil, isTrim, wallCols);
-  ['emb-wall-1', 'emb-wall-2', 'emb-wall-3'].forEach((cls) => {
-    const d = el('div', `emb-layer ${cls}`);
-    setSvgFromTrusted(d, svgDoc(wallL.back));
-    stage.appendChild(d);
-  });
-
-  // Plane 3: outer rim face
-  const backDiv = el('div', 'emb-layer emb-back');
-  setSvgFromTrusted(backDiv, svgDoc(layers.back));
-  stage.appendChild(backDiv);
-
-  // Plane 4: extruded hero relief walls + face
-  const mainWallCols = { main: coreEdgeCol, sub: coreEdgeCol, gold: coreEdgeCol, isEx: false, isOverride: true };
-  const mainWallL = buildEmblemLayers(entry.id, isSil, false, mainWallCols);
-  ['emb-main-wall-1', 'emb-main-wall-2', 'emb-main-wall-3'].forEach((cls) => {
-    const d = el('div', `emb-layer ${cls}`);
-    setSvgFromTrusted(d, svgDoc(mainWallL.main));
-    stage.appendChild(d);
-  });
-  const mainDiv = el('div', 'emb-layer emb-main');
-  setSvgFromTrusted(mainDiv, svgDoc(layers.main));
-  stage.appendChild(mainDiv);
-
-  // Plane 5: floating front core + sparkle motes
-  if (!isSil && layers.front) {
-    const fSh = el('div', 'emb-layer emb-front-shadow');
-    setSvgFromTrusted(fSh, svgDoc(shL.front));
-    stage.appendChild(fSh);
-    const fDiv = el('div', 'emb-layer emb-front');
-    setSvgFromTrusted(fDiv, svgDoc(layers.front));
-    stage.appendChild(fDiv);
+  // 4) 搪瓷内底盘（translateZ(6px)）
+  if (!isSil && f.enamel) {
+    const eDiv = el('div', 'emb-layer emb-enamel');
+    setSvgFromTrusted(eDiv, svgDoc(f.enamel));
+    stage.appendChild(eDiv);
   }
-  if (!isSil && (isTrim || entry.tier === 'SSR' || entry.tier === 'EX')) {
+
+  // 5) 专属外框金属无缝渐暗挤出侧壁（2px 紧密步进 + 深浅金属明暗过渡）
+  const frameDepths = tier === 'EX' ? [8, 10, 12, 14, 16, 18] : tier === 'SSR' ? [8, 10, 12, 14, 16, 18] : tier === 'SR' ? [10, 12.5, 15, 17.5] : [12, 14.5, 17];
+  frameDepths.forEach((z, idx) => {
+    const t = frameDepths.length > 1 ? idx / (frameDepths.length - 1) : 1;
+    const col = lerpHex(fw0, fw1, t);
+    const wf = buildTierFrame(tier, isTrim, isSil, `${uid}fw${idx}`, col, true);
+    const d = el('div', 'emb-layer emb-frame-wall');
+    d.style.transform = `translateZ(${z}px)`;
+    setSvgFromTrusted(d, svgDoc(wf.frame));
+    stage.appendChild(d);
+  });
+
+  // 6) 专属外框金属顶面与刻饰层
+  const fDiv = el('div', 'emb-layer emb-frame');
+  setSvgFromTrusted(fDiv, svgDoc(f.frame));
+  stage.appendChild(fDiv);
+
+  if (!isSil && f.ornament) {
+    const oDiv = el('div', 'emb-layer emb-ornament');
+    setSvgFromTrusted(oDiv, svgDoc(f.ornament));
+    stage.appendChild(oDiv);
+  }
+
+  // 7) EX 专属光棱色散重影（青/品红光学分离）
+  if (!isSil && tier === 'EX') {
+    const pc = el('div', 'emb-layer emb-prism-c');
+    const gc = buildGlyphLayers(entry.id, false, `${uid}pc`, dark ? '#5eead4' : '#22d3ee');
+    setSvgFromTrusted(pc, svgDoc(gc.back + gc.main));
+    stage.appendChild(pc);
+
+    const pm = el('div', 'emb-layer emb-prism-m');
+    const gm = buildGlyphLayers(entry.id, false, `${uid}pm`, dark ? '#f472b6' : '#e879f9');
+    setSvgFromTrusted(pm, svgDoc(gm.back + gm.main));
+    stage.appendChild(pm);
+  }
+
+  // 8) 主体纹章紧密渐暗挤出金属侧壁（6 层 2px 步进，无台阶感）
+  const glyphDepths = [28, 30, 32, 34, 36, 38];
+  glyphDepths.forEach((z, idx) => {
+    const t = idx / (glyphDepths.length - 1);
+    const col = lerpHex(gw0, gw1, t);
+    const wg = buildGlyphLayers(entry.id, isSil, `${uid}gw${idx}`, col);
+    const d = el('div', 'emb-layer emb-glyph-wall');
+    d.style.transform = `translateZ(${z}px)`;
+    setSvgFromTrusted(d, svgDoc(wg.back + wg.main));
+    stage.appendChild(d);
+  });
+
+  // 9) 主体纹章多段金属渐变顶面 + 顶缘高光倒角
+  const gDiv = el('div', 'emb-layer emb-glyph-main');
+  setSvgFromTrusted(gDiv, svgDoc(g.back + g.main));
+  stage.appendChild(gDiv);
+
+  if (!isSil) {
+    const bv = el('div', 'emb-layer emb-glyph-bevel');
+    const bg = buildGlyphLayers(entry.id, false, `${uid}bv`, '#ffffff');
+    setSvgFromTrusted(bv, svgDoc(bg.main));
+    stage.appendChild(bv);
+  }
+
+  // 10) 最前景悬浮宝石星核/内瞳 + 投影
+  if (!isSil && g.front) {
+    const fs = el('div', 'emb-layer emb-front-shadow');
+    setSvgFromTrusted(fs, svgDoc(shG.front));
+    stage.appendChild(fs);
+
+    const fg = el('div', 'emb-layer emb-front');
+    setSvgFromTrusted(fg, svgDoc(g.front));
+    stage.appendChild(fg);
+  }
+
+  // 11) SR / SSR / EX 按几何框型裁剪的曲率玻璃穹顶反光
+  if (!isSil && tier !== 'R') {
+    const dome = el('div', 'emb-layer emb-glass-dome');
+    dome.dataset.tier = tier;
+    stage.appendChild(dome);
+  }
+
+  // 12) SSR 金粉微尘 / EX 全息棱晶碎屑（悬浮于最前 translateZ(68px)）
+  if (!isSil && (isTrim || tier === 'SSR' || tier === 'EX')) {
     const mDiv = el('div', 'emb-layer emb-motes');
-    const mc = dark ? (entry.tier === 'EX' ? '#7ce8e0' : '#ffffff') : (entry.tier === 'EX' ? '#8b5cf6' : '#f5b942');
-    const dotCol = dark ? '#ffffff' : '#ffffff';
-    const motes = `<path d="M16,20 Q16,24 20,24 Q16,24 16,28 Q16,24 12,24 Q16,24 16,20Z" fill="${mc}" opacity="0.92"/>`
-      + `<path d="M84,18 Q84,21 87,21 Q84,21 84,24 Q84,21 81,21 Q84,21 84,18Z" fill="${cols.gold}" opacity="0.9"/>`
-      + `<circle cx="80" cy="79" r="1.9" fill="${dark ? '#ffffff' : cols.gold}" opacity="0.8"/>`
-      + `<circle cx="21" cy="74" r="1.6" fill="${mc}" opacity="0.75"/>`;
+    const p1 = tier === 'EX' ? (dark ? '#7ce8e0' : '#7c3aed') : (dark ? '#fff3bf' : '#d99616');
+    const p2 = tier === 'EX' ? (dark ? '#f9a8d4' : '#0d9488') : (dark ? '#ffd43b' : '#b87609');
+    const motes =
+      `<path d="M10,16 Q10,20 14,20 Q10,20 10,24 Q10,20 6,20 Q10,20 10,16Z" fill="${p1}" opacity="0.92"/>`
+      + `<path d="M88,16 Q88,19.5 91.5,19.5 Q88,19.5 88,23 Q88,19.5 84.5,19.5 Q88,19.5 88,16Z" fill="${p2}" opacity="0.9"/>`
+      + `<circle cx="88" cy="79" r="2" fill="${p1}" opacity="0.82"/>`
+      + `<circle cx="13" cy="78" r="1.7" fill="${p2}" opacity="0.78"/>`
+      + (tier === 'EX' ? `<polygon points="82,48 86,51 82,54 78,51" fill="${dark ? '#7ce8e0' : '#0ea5a4'}" opacity="0.88"/>` : '');
     setSvgFromTrusted(mDiv, svgDoc(motes));
     stage.appendChild(mDiv);
   }
@@ -249,7 +338,7 @@ function renderSets(data) {
       tile.dataset.stage = String(entry.displayStage);
       tile.dataset.tier = entry.tier;
       if (entry.hasPendingReveal) tile.classList.add('is-pending');
-      if (entry.displayStage === 3 || (entry.displayStage === 2 && (entry.tier === 'SSR' || entry.tier === 'EX'))) {
+      if (entry.displayStage === 3 || (entry.displayStage === 2 && (entry.tier === 'SR' || entry.tier === 'SSR' || entry.tier === 'EX'))) {
         tile.classList.add('has-shimmer');
       }
       tile.setAttribute(
@@ -275,8 +364,7 @@ function renderSets(data) {
       tile.appendChild(embWrap);
 
       const bottom = el('div', 'tile-bottom');
-      const shownName = entry.displayStage === 0 && entry.hidden ? '未现' : entry.name;
-      bottom.appendChild(el('span', 'tile-name', shownName));
+      bottom.appendChild(el('span', 'tile-name', entry.displayStage === 0 && entry.hidden ? '未现' : entry.name));
       if (entry.displayStage === 1 || entry.displayStage === 2) {
         const bar = el('div', 'tile-bar');
         const fill = document.createElement('i');
@@ -343,7 +431,6 @@ function populateDetail(entry, dark) {
   dom.cardSub.textContent = entry.displayStage > 0 && entry.bestMetric
     ? `${entry.stageLabel} | ${entry.bestMetric}`
     : entry.stageLabel;
-
   dom.cardNote.textContent = entry.displayStage === 0
     ? (entry.hidden ? '线索未显。保持真实的学习与记录，它会在恰当的一刻出现。' : entry.clue)
     : entry.displayStage === 1
@@ -352,7 +439,6 @@ function populateDetail(entry, dark) {
         ? entry.fullNote
         : entry.trimNote;
 
-  // 三阶轨道
   dom.stageTrack.textContent = '';
   const nodes = [
     { label: '初遇', req: `${entry.seenTarget}${entry.unit}`, ok: entry.displayStage >= 1 },
@@ -389,15 +475,24 @@ function populateDetail(entry, dark) {
   dom.btnClose.textContent = state.revealedStage ? '收妥' : '关闭';
 }
 
+function applyTiltVars(rx, ry) {
+  dom.slab.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
+  dom.slab.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
+  dom.slab.style.setProperty('--sx', `${(50 + ry * 2.2).toFixed(1)}%`);
+  dom.slab.style.setProperty('--sy', `${(50 - rx * 2.2).toFixed(1)}%`);
+  dom.slab.style.setProperty('--holo-ang', `${(125 + ry * 2.4 - rx * 1.6).toFixed(1)}deg`);
+  dom.slab.style.setProperty('--shx', `${(-ry * 0.65 + 2).toFixed(2)}px`);
+  dom.slab.style.setProperty('--shy', `${(rx * 0.55 + 9).toFixed(2)}px`);
+  dom.slab.style.setProperty('--prx', `${(-ry * 0.22).toFixed(2)}px`);
+  dom.slab.style.setProperty('--pry', `${(rx * 0.16).toFixed(2)}px`);
+}
+
 function resetTilt(withSpring = true) {
   state.drag.rx = 0;
   state.drag.ry = 0;
   dom.slab.classList.toggle('is-springing', withSpring);
-  dom.slab.style.setProperty('--rx', '0deg');
-  dom.slab.style.setProperty('--ry', '0deg');
   dom.slab.style.setProperty('--rscale', '1');
-  dom.slab.style.setProperty('--sx', '50%');
-  dom.slab.style.setProperty('--sy', '50%');
+  applyTiltVars(0, 0);
 }
 
 function openDetail(id) {
@@ -411,7 +506,6 @@ function openDetail(id) {
     bridge?.haptic('reveal');
     bridge?.acknowledge(id);
     dom.liveStatus.textContent = `${entry.name} 已更新状态`;
-    // 立即按新阶段渲染，避免闪烁
     populateDetail({ ...entry, displayStage: entry.liveStage, hasPendingReveal: false }, state.data.isDark);
     dom.revealFlash.classList.remove('is-flashing');
     void dom.revealFlash.offsetWidth;
@@ -432,7 +526,6 @@ function closeDetail() {
   if (dom.dialog.open) dom.dialog.close();
 }
 
-// 3D 拖拽倾斜手势（pointer capture 保证移出卡片依然丝滑）
 dom.slabFace.addEventListener('pointerdown', (ev) => {
   state.drag.active = true;
   state.drag.pointerId = ev.pointerId;
@@ -448,12 +541,9 @@ dom.slabFace.addEventListener('pointermove', (ev) => {
   const dy = ev.clientY - state.drag.lastY;
   state.drag.lastX = ev.clientX;
   state.drag.lastY = ev.clientY;
-  state.drag.ry = Math.max(-22, Math.min(22, state.drag.ry + dx * 0.14));
-  state.drag.rx = Math.max(-18, Math.min(18, state.drag.rx - dy * 0.14));
-  dom.slab.style.setProperty('--rx', `${state.drag.rx.toFixed(2)}deg`);
-  dom.slab.style.setProperty('--ry', `${state.drag.ry.toFixed(2)}deg`);
-  dom.slab.style.setProperty('--sx', `${(50 + state.drag.ry * 2.0).toFixed(1)}%`);
-  dom.slab.style.setProperty('--sy', `${(50 - state.drag.rx * 2.0).toFixed(1)}%`);
+  state.drag.ry = Math.max(-24, Math.min(24, state.drag.ry + dx * 0.15));
+  state.drag.rx = Math.max(-20, Math.min(20, state.drag.rx - dy * 0.15));
+  applyTiltVars(state.drag.rx, state.drag.ry);
 });
 
 function endDrag() {
@@ -465,7 +555,6 @@ function endDrag() {
 dom.slabFace.addEventListener('pointerup', endDrag);
 dom.slabFace.addEventListener('pointercancel', endDrag);
 
-// 点击空白处 light dismiss（兼容旧版 WebView）
 dom.scrim.addEventListener('click', (ev) => {
   if (ev.target === dom.scrim) closeDetail();
 });
@@ -481,7 +570,6 @@ dom.btnHotUpdate.addEventListener('click', () => {
   bridge?.requestHotUpdate();
 });
 
-// 暴露给 Kotlin 的数据推送入口
 window.__codexReceiveState = (rawJson) => {
   try {
     state.data = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
@@ -491,7 +579,6 @@ window.__codexReceiveState = (rawJson) => {
   }
 };
 
-// 初始化：从 Kotlin 拉取首帧并回报启动成功（解除看门狗）
 (function init() {
   if (bridge && typeof bridge.getStateJson === 'function') {
     window.__codexReceiveState(bridge.getStateJson());
