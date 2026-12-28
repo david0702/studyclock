@@ -4,46 +4,65 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://codex.local; script-src 'self' https://codex.local; style-src 'self' 'unsafe-inline' https://codex.local; img-src 'self' data: https://codex.local; connect-src 'self' https://codex.local; object-src 'none'; base-uri 'none'" />
-  <title>图鉴</title>
+  <title>印记册</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <main class="codex-shell" aria-label="学习图鉴">
+  <main class="codex-shell" aria-label="学习印记册">
     <header class="codex-header">
       <div class="header-row">
-        <h1 class="page-title">图鉴</h1>
+        <h1 class="page-title">印记册</h1>
         <div class="header-metrics">
           <span id="trimmed-pill" class="trimmed-pill" hidden></span>
           <span id="total-count" class="mono total-count">00 / 24</span>
         </div>
       </div>
+    </header>
+
+    <section class="ledger-box" aria-label="学习印记档案摘要">
+      <div class="ledger-head">
+        <span>FOR INTERNAL RECORDS</span>
+        <span id="archive-year">ARCHIVE</span>
+      </div>
+      <div class="ledger-stats">
+        <div>
+          <div class="ledger-k">INDEX</div>
+          <div class="ledger-v" id="ledger-index">00/24</div>
+        </div>
+        <div>
+          <div class="ledger-k">OVERPRINT</div>
+          <div class="ledger-v seal" id="ledger-trimmed">0</div>
+        </div>
+        <div>
+          <div class="ledger-k">HOURS</div>
+          <div class="ledger-v" id="ledger-hours">—</div>
+        </div>
+      </div>
       <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="24" aria-valuenow="0" id="total-progress-bar">
         <div class="progress-fill" id="total-progress-fill"></div>
       </div>
-    </header>
+      <div class="stamp-matrix" id="stamp-matrix" aria-hidden="true"></div>
+    </section>
 
     <div id="pinned-container"></div>
     <div id="sets-container" class="sets-container"></div>
 
     <footer class="codex-footer">
-      <p class="footer-hint">仅依据真实有效记录生成，点开卡片可倾斜观察雕币层次</p>
+      <p class="footer-quote">Small honest marks outlast loud goals.</p>
       <button type="button" id="btn-hot-update" class="bundle-chip" aria-label="检查图鉴热更新">
-        <span id="bundle-meta">资源 v1 (内置)</span>
+        <span id="bundle-meta">印记 v6 (内置)</span>
         <span class="chip-sep">|</span>
         <span class="chip-action">检查热更新</span>
       </button>
     </footer>
   </main>
 
-  <dialog id="detail-dialog" class="detail-dialog" closedby="any" aria-label="图鉴详情卡片">
+  <dialog id="detail-dialog" class="detail-dialog" closedby="any" aria-label="印记卡片详情">
     <div class="dialog-scrim" id="dialog-scrim">
       <div class="slab-scene" id="slab-scene">
         <div class="slab" id="slab">
-          <!-- 物理卡片侧壁厚度层 -->
           <div class="slab-edge slab-edge-1" aria-hidden="true"></div>
           <div class="slab-edge slab-edge-2" aria-hidden="true"></div>
-          <div class="slab-edge slab-edge-3" aria-hidden="true"></div>
-          <div class="slab-edge slab-edge-4" aria-hidden="true"></div>
 
           <article class="slab-face" id="slab-face">
             <div class="foil-sheen" aria-hidden="true"></div>
@@ -65,7 +84,7 @@
             <div class="stage-track" id="stage-track"></div>
             <p class="mono card-progress-text" id="card-progress-text" hidden></p>
             <p class="mono card-date" id="card-date" hidden></p>
-            <p class="card-tip" id="card-tip" hidden>轻拖卡片可倾斜观察雕币</p>
+            <p class="card-tip" id="card-tip" hidden>轻拖卡片可观察双色墨印错版层次</p>
           </article>
         </div>
       </div>

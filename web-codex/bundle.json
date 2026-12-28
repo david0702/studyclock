@@ -1,6 +1,6 @@
 {
   "bundleId": "codex",
-  "bundleVersion": 5,
+  "bundleVersion": 6,
   "minAppVersion": "1.14.0",
-  "notes": "Quiet Instrument 极简纸墨雕币重构：暖棉纸/深碳墨、纯圆 CNC 倒角雕币、四档工艺区分（素纸盲压/拉丝雾银/香槟金双细圈/黑曜珍珠母），去除多余外框与彩光"
+  "notes": "手帐与印记册重构：Hobonichi 3.7mm 方格纸、Field Notes 档案框与点阵、24 格平铺墨印与朱蓝双色套印错版交互（仅改收集页，免重装 APK）"
 }
