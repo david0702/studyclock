@@ -1,6 +1,6 @@
 {
   "bundleId": "codex",
-  "bundleVersion": 4,
+  "bundleVersion": 5,
   "minAppVersion": "1.14.0",
-  "notes": "四档稀有度专属几何框体与深色珠宝搪瓷内盘，渐暗无缝 3D 挤出侧壁、匹配轮廓玻璃穹顶与 EX 光棱色散；修复水平垂直线条渐变隐身与菱形节点坐标 bug"
+  "notes": "Quiet Instrument 极简纸墨雕币重构：暖棉纸/深碳墨、纯圆 CNC 倒角雕币、四档工艺区分（素纸盲压/拉丝雾银/香槟金双细圈/黑曜珍珠母），去除多余外框与彩光"
 }

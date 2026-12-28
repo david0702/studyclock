@@ -1,6 +1,6 @@
-import { buildMetalDefs, buildTierFrame, buildGlyphLayers, svgDoc } from './emblems.js';
+import { buildCoinDefs, buildCoinBase, buildGlyphLayers, svgDoc } from './emblems.js';
 
-const BUNDLE_VERSION = 4;
+const BUNDLE_VERSION = 5;
 const bridge = window.StudyClockBridge || null;
 
 window.addEventListener('error', (ev) => {
@@ -76,21 +76,24 @@ function lerpHex(hexA, hexB, t) {
   return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
 }
 
-function wallRamp(tier, isTrim, dark) {
-  if (tier === 'EX') return ['#220e47', '#5a3a9c'];
-  if (tier === 'SSR') return ['#3c2202', '#9e6b12'];
-  if (tier === 'SR') return isTrim ? ['#42240c', '#9e6632'] : ['#0f224a', '#3560b0'];
-  return isTrim ? ['#472f06', '#9b6f1c'] : (dark ? ['#182321', '#3b4e4b'] : ['#3c4e4a', '#6e8480']);
+/** 雕币侧壁渐变色带（深 -> 浅，模拟柔和 CNC 金属倒角）。 */
+function coinEdgeRamp(tier, isTrim, dark) {
+  if (tier === 'EX') return ['#0b0b0e', '#4c4f58'];
+  if (tier === 'SSR') return dark ? ['#21190c', '#8f743e'] : ['#9c8452', '#d7c396'];
+  if (tier === 'SR') return dark ? ['#1b2128', '#68798a'] : ['#8b9cad', '#c8d3dc'];
+  return isTrim
+    ? (dark ? ['#3d3118', '#9e8249'] : ['#9d8759', '#cfc09e'])
+    : (dark ? ['#181715', '#3d3b36'] : ['#beb9ae', '#dedad2']);
 }
 
-function glyphWallRamp(tier, isTrim, dark) {
-  if (tier === 'EX') return ['#26144d', '#5878a8'];
-  if (tier === 'SSR') return ['#422603', '#a66e10'];
-  if (tier === 'SR') return ['#122758', '#416dc0'];
-  return isTrim ? (dark ? ['#1e2a28', '#4c6662'] : ['#233b37', '#4e6e68']) : (dark ? ['#182220', '#3d524e'] : ['#203532', '#44635d']);
+function glyphEdgeRamp(tier, dark) {
+  if (tier === 'EX') return ['#5f646e', '#bfc4ce'];
+  if (tier === 'SSR') return dark ? ['#4d3d1d', '#b89858'] : ['#3d2e11', '#85692d'];
+  if (tier === 'SR') return dark ? ['#394a5c', '#8fa3b8'] : ['#182838', '#4a647e'];
+  return dark ? ['#3e3c37', '#7f7a71'] : ['#24221f', '#58544d'];
 }
 
-/** 网格里的 2.5D 金属搪瓷微浮雕徽章（不同稀有度外框与材质一眼区分）。 */
+/** 网格里的极简 2.5D 雕币（柔和落影 + 轻薄侧边 + 哑光/雾银/香槟金/黑曜币面）。 */
 function make25DEmblem(entry, dark) {
   const wrap = el('div', 'emblem-25d');
   const isSil = entry.displayStage === 1;
@@ -99,29 +102,28 @@ function make25DEmblem(entry, dark) {
 
   if (!isSil) {
     const sh = el('div', 'e25-shadow');
-    const shF = buildTierFrame(entry.tier, isTrim, false, `${uid}s`, '#000000', true);
-    const shG = buildGlyphLayers(entry.id, false, `${uid}s`, '#000000');
-    setSvgFromTrusted(sh, svgDoc(shF.frame + shG.back + shG.main));
+    setSvgFromTrusted(sh, svgDoc(`<circle cx="50" cy="50" r="41" fill="#000000"/>`));
     wrap.appendChild(sh);
 
-    const [wDark] = wallRamp(entry.tier, isTrim, dark);
-    const wl = el('div', 'e25-wall');
-    const wF = buildTierFrame(entry.tier, isTrim, false, `${uid}w`, wDark, true);
-    setSvgFromTrusted(wl, svgDoc(wF.frame));
-    wrap.appendChild(wl);
+    if (entry.tier !== 'R' || isTrim) {
+      const [edgeDark] = coinEdgeRamp(entry.tier, isTrim, dark);
+      const depth = el('div', 'e25-rim-depth');
+      setSvgFromTrusted(depth, svgDoc(`<circle cx="50" cy="50" r="41" fill="${edgeDark}"/>`));
+      wrap.appendChild(depth);
+    }
   }
 
-  const defs = buildMetalDefs(uid, entry.tier, dark, isSil, isTrim);
-  const f = buildTierFrame(entry.tier, isTrim, isSil, uid);
+  const defs = buildCoinDefs(uid, entry.tier, dark, isSil, isTrim);
+  const c = buildCoinBase(entry.tier, isTrim, isSil, uid);
   const g = buildGlyphLayers(entry.id, isSil, uid);
-  const combined = f.enamel + f.frame + f.ornament + g.back + g.main + (isSil ? '' : g.front);
+  const combined = c.disc + c.bezel + c.rim + g.back + g.main + (isSil ? '' : g.front);
   const div = document.createElement('div');
   setSvgFromTrusted(div, svgDoc(combined, defs));
   wrap.appendChild(div.firstChild);
   return wrap;
 }
 
-/** 详情展牌里的真多层无缝 3D 浮雕纹章（12 层渐暗挤出侧壁 + 玻璃穹顶 + EX 棱镜色散）。 */
+/** 详情展牌里的真 3D 雕币（紧贴金属厚边 + 柔和落影 + 曲率玻璃 + EX 倾斜珍珠母微虹彩）。 */
 function make3DEmblem(entry, dark) {
   const stage = dom.emblemStage;
   stage.textContent = '';
@@ -135,153 +137,84 @@ function make3DEmblem(entry, dark) {
   const isTrim = entry.displayStage === 3;
   const tier = entry.tier;
   const uid = nextUid('d');
-  const defs = buildMetalDefs(uid, tier, dark, isSil, isTrim);
-  const f = buildTierFrame(tier, isTrim, isSil, uid);
+  const defs = buildCoinDefs(uid, tier, dark, isSil, isTrim);
+  const c = buildCoinBase(tier, isTrim, isSil, uid);
   const g = buildGlyphLayers(entry.id, isSil, uid);
-  const cCol = isSil ? (dark ? '#5a6663' : '#85918e') : (tier === 'EX' ? '#8b5cf6' : tier === 'SSR' ? '#e8b33c' : tier === 'SR' ? '#4a88f0' : '#6f9690');
-  const [fw0, fw1] = wallRamp(tier, isTrim, dark);
-  const [gw0, gw1] = glyphWallRamp(tier, isTrim, dark);
+  const [ce0, ce1] = coinEdgeRamp(tier, isTrim, dark);
+  const [ge0, ge1] = glyphEdgeRamp(tier, dark);
 
-  // 单一共享 defs SVG，彻底避免同页重复 gradient id
+  // 单一共享 defs SVG，避免同页重复 gradient id
   const defsWrap = document.createElement('div');
   defsWrap.className = 'emb-defs-holder';
   setSvgFromTrusted(defsWrap, `<svg width="0" height="0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${defs}</svg>`);
   stage.appendChild(defsWrap.firstChild);
 
-  // 1) 深凹精密表盘内腔（translateZ(-10px)）
-  const chamber = el('div', 'emb-layer emb-chamber');
-  let ticks = '';
-  if (!isSil) {
-    for (let k = 0; k < 24; k++) {
-      const a = (k * Math.PI) / 12;
-      const r1 = k % 6 === 0 ? 37 : 41;
-      ticks += `<line x1="${(50 + Math.cos(a) * r1).toFixed(1)}" y1="${(50 + Math.sin(a) * r1).toFixed(1)}" x2="${(50 + Math.cos(a) * 44).toFixed(1)}" y2="${(50 + Math.sin(a) * 44).toFixed(1)}" stroke="${cCol}" stroke-opacity="${k % 6 === 0 ? 0.36 : 0.16}" stroke-width="${k % 6 === 0 ? 1.5 : 1}"/>`;
-    }
-  }
-  const chDefs = `<defs><radialGradient id="ch_${uid}"><stop offset="0%" stop-color="${cCol}" stop-opacity="${isSil ? 0.08 : 0.24}"/><stop offset="100%" stop-color="${cCol}" stop-opacity="0"/></radialGradient></defs>`;
-  setSvgFromTrusted(chamber, svgDoc(`<circle cx="50" cy="50" r="48" fill="url(#ch_${uid})"/>${ticks}`, chDefs));
-  stage.appendChild(chamber);
-
-  // 2) SR / SSR / EX 专属缓缓旋转的放射日冕 / 星轨底纹
-  if (!isSil && tier !== 'R') {
-    const burst = el('div', 'emb-layer emb-sunburst');
-    const rayCount = tier === 'EX' ? 12 : tier === 'SSR' ? 16 : 12;
-    let rays = '';
-    for (let i = 0; i < rayCount; i++) {
-      const a = (i * 2 * Math.PI) / rayCount;
-      const x2 = (50 + Math.cos(a) * 49).toFixed(1);
-      const y2 = (50 + Math.sin(a) * 49).toFixed(1);
-      rays += `<line x1="50" y1="50" x2="${x2}" y2="${y2}" stroke="${cCol}" stroke-opacity="${tier === 'SSR' ? 0.30 : 0.22}" stroke-width="${tier === 'SSR' ? 2.6 : 1.2}"/>`;
-    }
-    setSvgFromTrusted(burst, svgDoc(rays));
-    stage.appendChild(burst);
-  }
-
-  // 3) 接地柔化投影（随倾角反向漂移）
-  const shF = buildTierFrame(tier, isTrim, isSil, `${uid}sh`, '#000000', true);
-  const shG = buildGlyphLayers(entry.id, isSil, `${uid}sh`, '#000000');
+  // 1) 柔和接地落影（随手指倾角漂移）
   const shDiv = el('div', 'emb-layer emb-shadow');
-  setSvgFromTrusted(shDiv, svgDoc(shF.frame + shF.ornament + shG.back + shG.main));
+  setSvgFromTrusted(shDiv, svgDoc(`<circle cx="50" cy="50" r="41" fill="#000000"/>`));
   stage.appendChild(shDiv);
 
-  // 4) 搪瓷内底盘（translateZ(6px)）
-  if (!isSil && f.enamel) {
-    const eDiv = el('div', 'emb-layer emb-enamel');
-    setSvgFromTrusted(eDiv, svgDoc(f.enamel));
-    stage.appendChild(eDiv);
+  // 2) CNC 雕币侧壁（1.5px 紧密渐暗步进）
+  if (!isSil) {
+    const zSteps = tier === 'EX' ? [3, 4.5, 6, 7.5, 9, 10.5] : tier === 'SSR' ? [4.5, 6, 7.5, 9, 10.5] : tier === 'SR' ? [6, 7.5, 9, 10.5] : [8.5, 10.5];
+    zSteps.forEach((z, idx) => {
+      const t = zSteps.length > 1 ? idx / (zSteps.length - 1) : 1;
+      const col = lerpHex(ce0, ce1, t);
+      const d = el('div', 'emb-layer emb-wall');
+      d.style.transform = `translateZ(${z}px)`;
+      setSvgFromTrusted(d, svgDoc(`<circle cx="50" cy="50" r="41" fill="${col}"/>`));
+      stage.appendChild(d);
+    });
   }
 
-  // 5) 专属外框金属无缝渐暗挤出侧壁（2px 紧密步进 + 深浅金属明暗过渡）
-  const frameDepths = tier === 'EX' ? [8, 10, 12, 14, 16, 18] : tier === 'SSR' ? [8, 10, 12, 14, 16, 18] : tier === 'SR' ? [10, 12.5, 15, 17.5] : [12, 14.5, 17];
-  frameDepths.forEach((z, idx) => {
-    const t = frameDepths.length > 1 ? idx / (frameDepths.length - 1) : 1;
-    const col = lerpHex(fw0, fw1, t);
-    const wf = buildTierFrame(tier, isTrim, isSil, `${uid}fw${idx}`, col, true);
-    const d = el('div', 'emb-layer emb-frame-wall');
-    d.style.transform = `translateZ(${z}px)`;
-    setSvgFromTrusted(d, svgDoc(wf.frame));
-    stage.appendChild(d);
-  });
+  // 3) 雕币顶面（哑光盲压 / 雾银 / 香槟金双细圈 / 黑曜釉面）
+  const faceDiv = el('div', 'emb-layer emb-coin-face');
+  setSvgFromTrusted(faceDiv, svgDoc(c.disc + c.bezel + c.rim));
+  stage.appendChild(faceDiv);
 
-  // 6) 专属外框金属顶面与刻饰层
-  const fDiv = el('div', 'emb-layer emb-frame');
-  setSvgFromTrusted(fDiv, svgDoc(f.frame));
-  stage.appendChild(fDiv);
-
-  if (!isSil && f.ornament) {
-    const oDiv = el('div', 'emb-layer emb-ornament');
-    setSvgFromTrusted(oDiv, svgDoc(f.ornament));
-    stage.appendChild(oDiv);
+  // 4) 浮雕柔影（紧贴币面，不悬空）
+  if (!isSil) {
+    const shG = buildGlyphLayers(entry.id, false, `${uid}sh`, '#000000');
+    const gsDiv = el('div', 'emb-layer emb-glyph-shadow');
+    setSvgFromTrusted(gsDiv, svgDoc(shG.back + shG.main + shG.front));
+    stage.appendChild(gsDiv);
   }
 
-  // 7) EX 专属光棱色散重影（青/品红光学分离）
-  if (!isSil && tier === 'EX') {
-    const pc = el('div', 'emb-layer emb-prism-c');
-    const gc = buildGlyphLayers(entry.id, false, `${uid}pc`, dark ? '#5eead4' : '#22d3ee');
-    setSvgFromTrusted(pc, svgDoc(gc.back + gc.main));
-    stage.appendChild(pc);
-
-    const pm = el('div', 'emb-layer emb-prism-m');
-    const gm = buildGlyphLayers(entry.id, false, `${uid}pm`, dark ? '#f472b6' : '#e879f9');
-    setSvgFromTrusted(pm, svgDoc(gm.back + gm.main));
-    stage.appendChild(pm);
+  // 5) 浮雕厚边（克制 2–4 层紧贴侧壁）
+  if (!isSil) {
+    const gSteps = tier === 'R' ? [14.5, 17, 19.5] : [14, 15.8, 17.6, 19.4];
+    gSteps.forEach((z, idx) => {
+      const t = gSteps.length > 1 ? idx / (gSteps.length - 1) : 1;
+      const col = lerpHex(ge0, ge1, t);
+      const wg = buildGlyphLayers(entry.id, false, `${uid}gw${idx}`, col);
+      const d = el('div', 'emb-layer emb-glyph-wall');
+      d.style.transform = `translateZ(${z}px)`;
+      setSvgFromTrusted(d, svgDoc(wg.back + wg.main));
+      stage.appendChild(d);
+    });
   }
 
-  // 8) 主体纹章紧密渐暗挤出金属侧壁（6 层 2px 步进，无台阶感）
-  const glyphDepths = [28, 30, 32, 34, 36, 38];
-  glyphDepths.forEach((z, idx) => {
-    const t = idx / (glyphDepths.length - 1);
-    const col = lerpHex(gw0, gw1, t);
-    const wg = buildGlyphLayers(entry.id, isSil, `${uid}gw${idx}`, col);
-    const d = el('div', 'emb-layer emb-glyph-wall');
-    d.style.transform = `translateZ(${z}px)`;
-    setSvgFromTrusted(d, svgDoc(wg.back + wg.main));
-    stage.appendChild(d);
-  });
-
-  // 9) 主体纹章多段金属渐变顶面 + 顶缘高光倒角
+  // 6) 浮雕金属顶面
   const gDiv = el('div', 'emb-layer emb-glyph-main');
+  if (isSil) gDiv.style.transform = 'translateZ(15px)';
   setSvgFromTrusted(gDiv, svgDoc(g.back + g.main));
   stage.appendChild(gDiv);
 
-  if (!isSil) {
-    const bv = el('div', 'emb-layer emb-glyph-bevel');
-    const bg = buildGlyphLayers(entry.id, false, `${uid}bv`, '#ffffff');
-    setSvgFromTrusted(bv, svgDoc(bg.main));
-    stage.appendChild(bv);
-  }
-
-  // 10) 最前景悬浮宝石星核/内瞳 + 投影
+  // 7) 中心微凸星核
   if (!isSil && g.front) {
-    const fs = el('div', 'emb-layer emb-front-shadow');
-    setSvgFromTrusted(fs, svgDoc(shG.front));
-    stage.appendChild(fs);
-
     const fg = el('div', 'emb-layer emb-front');
     setSvgFromTrusted(fg, svgDoc(g.front));
     stage.appendChild(fg);
   }
 
-  // 11) SR / SSR / EX 按几何框型裁剪的曲率玻璃穹顶反光
+  // 8) 柔和玻璃穹顶光斑（SR / SSR / EX）
   if (!isSil && tier !== 'R') {
-    const dome = el('div', 'emb-layer emb-glass-dome');
-    dome.dataset.tier = tier;
-    stage.appendChild(dome);
+    stage.appendChild(el('div', 'emb-layer emb-crystal'));
   }
 
-  // 12) SSR 金粉微尘 / EX 全息棱晶碎屑（悬浮于最前 translateZ(68px)）
-  if (!isSil && (isTrim || tier === 'SSR' || tier === 'EX')) {
-    const mDiv = el('div', 'emb-layer emb-motes');
-    const p1 = tier === 'EX' ? (dark ? '#7ce8e0' : '#7c3aed') : (dark ? '#fff3bf' : '#d99616');
-    const p2 = tier === 'EX' ? (dark ? '#f9a8d4' : '#0d9488') : (dark ? '#ffd43b' : '#b87609');
-    const motes =
-      `<path d="M10,16 Q10,20 14,20 Q10,20 10,24 Q10,20 6,20 Q10,20 10,16Z" fill="${p1}" opacity="0.92"/>`
-      + `<path d="M88,16 Q88,19.5 91.5,19.5 Q88,19.5 88,23 Q88,19.5 84.5,19.5 Q88,19.5 88,16Z" fill="${p2}" opacity="0.9"/>`
-      + `<circle cx="88" cy="79" r="2" fill="${p1}" opacity="0.82"/>`
-      + `<circle cx="13" cy="78" r="1.7" fill="${p2}" opacity="0.78"/>`
-      + (tier === 'EX' ? `<polygon points="82,48 86,51 82,54 78,51" fill="${dark ? '#7ce8e0' : '#0ea5a4'}" opacity="0.88"/>` : '');
-    setSvgFromTrusted(mDiv, svgDoc(motes));
-    stage.appendChild(mDiv);
+  // 9) EX 专属极克制珍珠母虹彩（静止时透明，仅随手指倾斜浮现）
+  if (!isSil && tier === 'EX') {
+    stage.appendChild(el('div', 'emb-layer emb-pearl'));
   }
 }
 
@@ -295,7 +228,6 @@ function renderPinned(data) {
   btn.type = 'button';
   btn.dataset.tier = entry.tier;
   if (entry.displayStage === 3) btn.classList.add('is-trimmed');
-  if (entry.displayStage === 3 || (entry.displayStage === 2 && entry.tier !== 'R')) btn.classList.add('has-shimmer');
 
   const ic = el('div', 'pinned-icon');
   ic.appendChild(make25DEmblem(entry, data.isDark));
@@ -303,7 +235,7 @@ function renderPinned(data) {
 
   const body = el('div', 'pinned-body');
   const row = el('div', 'pinned-title-row');
-  row.appendChild(el('span', 'mono pinned-no', `No.${entry.number}`));
+  row.appendChild(el('span', 'mono pinned-no', `NO.${entry.number}`));
   row.appendChild(el('span', '', entry.name));
   row.appendChild(el('span', 'mono pinned-tier', entry.tier + (entry.displayStage === 3 ? ' 镀层' : '')));
   body.appendChild(row);
@@ -323,9 +255,9 @@ function renderSets(data) {
     hdr.appendChild(el('span', `set-code${s.allCollected ? ' done' : ''}`, s.code));
     hdr.appendChild(el('h2', 'set-title', s.title));
     if (s.allTrimmed) {
-      hdr.appendChild(el('span', 'set-badge all-trimmed', 'ALL TRIMMED'));
+      hdr.appendChild(el('span', 'set-badge all-trimmed', '全镀层'));
     } else if (s.allCollected) {
-      hdr.appendChild(el('span', 'set-badge complete', 'COMPLETE'));
+      hdr.appendChild(el('span', 'set-badge complete', '已收齐'));
     } else {
       hdr.appendChild(el('span', 'set-count', `${s.collectedCount} / ${s.totalCount}`));
     }
@@ -338,9 +270,6 @@ function renderSets(data) {
       tile.dataset.stage = String(entry.displayStage);
       tile.dataset.tier = entry.tier;
       if (entry.hasPendingReveal) tile.classList.add('is-pending');
-      if (entry.displayStage === 3 || (entry.displayStage === 2 && (entry.tier === 'SR' || entry.tier === 'SSR' || entry.tier === 'EX'))) {
-        tile.classList.add('has-shimmer');
-      }
       tile.setAttribute(
         'aria-label',
         `图鉴 ${entry.number} ${entry.displayStage === 0 && entry.hidden ? '隐藏条目' : entry.name}，${entry.hasPendingReveal ? '待登记' : entry.stageLabel}`
@@ -372,7 +301,7 @@ function renderSets(data) {
         bar.appendChild(fill);
         bottom.appendChild(bar);
       } else if (entry.displayStage === 3) {
-        bottom.appendChild(el('span', 'tile-trim-label', '镀层'));
+        bottom.appendChild(el('span', 'tile-trim-dot'));
       }
       tile.appendChild(bottom);
 
@@ -418,7 +347,7 @@ function populateDetail(entry, dark) {
   dom.cardTier.textContent = `${entry.tier} ${entry.displayStage === 3 ? '镀层' : entry.tierLabel}`;
 
   if (state.revealedStage) {
-    const msgMap = { 1: '已初遇 新轮廓显影', 2: '已收录至档案', 3: '已升级镀层闪卡' };
+    const msgMap = { 1: '已初遇 轮廓显影', 2: '已收录至档案', 3: '已刻下镀层' };
     dom.revealBanner.textContent = msgMap[state.revealedStage] || '';
     dom.revealBanner.hidden = false;
   } else {
@@ -476,22 +405,21 @@ function populateDetail(entry, dark) {
 }
 
 function applyTiltVars(rx, ry) {
+  const mag = Math.min(1, Math.hypot(rx, ry) / 18);
   dom.slab.style.setProperty('--rx', `${rx.toFixed(2)}deg`);
   dom.slab.style.setProperty('--ry', `${ry.toFixed(2)}deg`);
-  dom.slab.style.setProperty('--sx', `${(50 + ry * 2.2).toFixed(1)}%`);
-  dom.slab.style.setProperty('--sy', `${(50 - rx * 2.2).toFixed(1)}%`);
-  dom.slab.style.setProperty('--holo-ang', `${(125 + ry * 2.4 - rx * 1.6).toFixed(1)}deg`);
-  dom.slab.style.setProperty('--shx', `${(-ry * 0.65 + 2).toFixed(2)}px`);
-  dom.slab.style.setProperty('--shy', `${(rx * 0.55 + 9).toFixed(2)}px`);
-  dom.slab.style.setProperty('--prx', `${(-ry * 0.22).toFixed(2)}px`);
-  dom.slab.style.setProperty('--pry', `${(rx * 0.16).toFixed(2)}px`);
+  dom.slab.style.setProperty('--sx', `${(40 + ry * 2.2).toFixed(1)}%`);
+  dom.slab.style.setProperty('--sy', `${(34 - rx * 2.2).toFixed(1)}%`);
+  dom.slab.style.setProperty('--holo-ang', `${(130 + ry * 2.6 - rx * 1.4).toFixed(1)}deg`);
+  dom.slab.style.setProperty('--shx', `${(-ry * 0.55).toFixed(2)}px`);
+  dom.slab.style.setProperty('--shy', `${(rx * 0.45 + 8).toFixed(2)}px`);
+  dom.slab.style.setProperty('--pearl-op', (mag * 0.65).toFixed(2));
 }
 
 function resetTilt(withSpring = true) {
   state.drag.rx = 0;
   state.drag.ry = 0;
   dom.slab.classList.toggle('is-springing', withSpring);
-  dom.slab.style.setProperty('--rscale', '1');
   applyTiltVars(0, 0);
 }
 
@@ -541,8 +469,8 @@ dom.slabFace.addEventListener('pointermove', (ev) => {
   const dy = ev.clientY - state.drag.lastY;
   state.drag.lastX = ev.clientX;
   state.drag.lastY = ev.clientY;
-  state.drag.ry = Math.max(-24, Math.min(24, state.drag.ry + dx * 0.15));
-  state.drag.rx = Math.max(-20, Math.min(20, state.drag.rx - dy * 0.15));
+  state.drag.ry = Math.max(-22, Math.min(22, state.drag.ry + dx * 0.14));
+  state.drag.rx = Math.max(-18, Math.min(18, state.drag.rx - dy * 0.14));
   applyTiltVars(state.drag.rx, state.drag.ry);
 });
 
